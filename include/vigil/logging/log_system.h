@@ -75,6 +75,12 @@ enum class FileOpenMode {
     Truncate, ///< Clear the file's previous content on open.
 };
 
+/// @brief Controls when a log file is created on disk.
+enum class FileCreationMode {
+    Immediate, ///< Create the file when the sink is set up (spdlog default).
+    Lazy,      ///< Create the file when the first message reaches it.
+};
+
 struct LogSystemConfig
 {
     /// @brief Name assigned to the main logger.
@@ -97,6 +103,9 @@ struct LogSystemConfig
 
     /// @brief Size of the internal queue used for asynchronous logging.
     uint32_t AsyncQueueSize = 8192;
+
+    /// @brief When the main log file is created. Defaults to Immediate.
+    FileCreationMode FileCreation = FileCreationMode::Immediate;
 };
 
 struct LogConfig
@@ -116,6 +125,9 @@ struct LogConfig
 
     /// @brief File opening mode (`Append` to retain prior contents, `Truncate` to overwrite).
     FileOpenMode FileMode = FileOpenMode::Append;
+
+    /// @brief When this logger's file is created. Inherits the global setting when unset.
+    std::optional<FileCreationMode> FileCreation;
 
     /// @brief Minimum severity threshold required for messages to be written to the log file.
     std::optional<LogLevel> FileLevel;

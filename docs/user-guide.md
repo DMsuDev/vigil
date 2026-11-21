@@ -159,26 +159,33 @@ vigil::LogSystem::SetGlobalFileLevel(vigil::LogLevel::Warn);
 
 ### Sinks, files, and flushing
 
-Every logger writes to two sinks by default:
+Each logger uses a console sink and a file sink by default.
 
-| Sink    | Level                | Output format                      | Notes                                                             |
-| :------ | :------------------- | :--------------------------------- | :---------------------------------------------------------------- |
-| Console | `ConsoleLevel`       | `[14:03:22] [MyApp] message`       | Colored output on stdout.                                         |
-| File    | `Trace` (everything) | `[14:03:22] [info] MyApp: message` | Created lazily, thread-safe, rotating (10 MiB per file, 5 files). |
+| Sink    | Default level  | Behavior                                |
+| ------- | -------------- | --------------------------------------- |
+| Console | `ConsoleLevel` | Colored output to `stdout`.             |
+| File    | `Trace`        | Rotating files (10 MiB, up to 5 files). |
 
-The file path is `LogDir/LogFile`. If `LogFile` is empty the name is derived from the logger name (`Name.log`; a name that already ends in `.log` is not doubled).
+The file path is `LogDir/LogFile`. If `LogFile` is empty, Vigil derives it from the logger name (`Name.log`).
 
-**Lazy creation.** The log file does not exist until a message actually reaches the file sink. Messages filtered out by level never create it, so an application that logs nothing leaves no empty `.log` files. If the file cannot be opened, Vigil prints one error to `stderr` and console logging keeps working.
-
-**Flushing.** A logger flushes automatically after any message at `Warn` or above. Otherwise flush explicitly:
+**File creation** is controlled by `FileCreationMode`:
 
 ```cpp
-vigil::LogSystem::Main().Flush();      // main logger
-vigil::LogSystem::Flush("Network");    // one named logger
-vigil::LogSystem::FlushAll();          // main + every named logger
+vigil::FileCreationMode::Immediate // Create when the sink is initialized.
+vigil::FileCreationMode::Lazy      // Create on the first message.
 ```
 
-`LogSystem::Flush(name)` only looks at named loggers. To flush the main logger use `Main().Flush()` or `FlushAll()`.
+Lazy creation avoids empty log files. If opening the file fails, Vigil reports the error to `stderr` and disables file logging for that sink.
+
+Loggers automatically flush messages at `Warn` level or above. Explicit flushing is also available:
+
+```cpp
+vigil::LogSystem::Main().Flush();
+vigil::LogSystem::Flush("Network");
+vigil::LogSystem::FlushAll();
+```
+
+`Flush(name)` only looks up named loggers.
 
 ### Named loggers
 

@@ -5,40 +5,51 @@
 
 #pragma once
 
-#include <spdlog/sinks/base_sink.h>
+#include <spdlog/common.h>
 #include <spdlog/details/null_mutex.h>
+#include <spdlog/sinks/base_sink.h>
 
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
-namespace vigil::detail {
+namespace vigil::detail
+{
 
 /**
- * @brief File sink that defers file creation until the first message is logged.
+ * @brief File sink that defers creation of its underlying sink until the
+ *        first log message.
  *
- * Prevents empty `.log` files when the application exits without writing
- * anything. If the factory throws on first use, subsequent messages to this
- * sink are dropped (the factory is responsible for reporting the failure) and
- * the application keeps running normally.
+ * Uses a factory to create the sink on demand. This avoids creating empty
+ * log files when logging is configured but no messages are written.
  *
- * @tparam Mutex Use @c std::mutex (via @c LazyFileSink_mt) for multi-threaded
- *               loggers, or @c spdlog::details::null_mutex (via
- *               @c LazyFileSink_st) for single-threaded ones.
+ * Initialization is attempted only once. If it fails, the exception is
+ * propagated to spdlog and subsequent messages are discarded.
+ *
+ * See [spdlog: Sinks](https://github.com/gabime/spdlog/wiki/Sinks)
+ * for details about sink types, thread safety and custom sinks.
+ *
+ * @tparam Mutex Mutex type used to synchronize sink operations.
  */
 template <typename Mutex>
-class LazyFileSink final : public spdlog::sinks::base_sink<Mutex> {
+class LazyFileSink final : public spdlog::sinks::base_sink<Mutex>
+{
 public:
-    /// Callable that constructs and returns the real file sink on first use.
     using Factory = std::function<spdlog::sink_ptr()>;
 
-    /// @param factory Called once on the first logged message. Must return a
-    ///                valid sink. Released immediately after to free resources.
-    explicit LazyFileSink(Factory factory) : m_Factory(std::move(factory)) {}
+    /// @throws std::invalid_argument If the factory is empty.
+    explicit LazyFileSink(Factory factory)
+        : m_Factory(std::move(factory))
+    {
+        if (!m_Factory)
+            throw std::invalid_argument("LazyFileSink requires a valid factory");
+    }
 
 protected:
-    /// Initialises the real sink on first call, then forwards the message.
-    /// The base class holds its mutex before calling this, so initialisation
-    /// and forwarding are fully serialised without additional locking.
+    // Initialize the underlying sink on the first message.
     void sink_it_(const spdlog::details::log_msg& msg) override
     {
         if (!m_RealSink && !m_InitFailed)
@@ -48,30 +59,46 @@ protected:
             m_RealSink->log(msg);
     }
 
-    /// Flushes the real sink if it has been initialised.
+    // Nothing to flush until the file is opened.
     void flush_() override
     {
         if (m_RealSink)
             m_RealSink->flush();
     }
 
+    // Update the formatter for the underlying sink if it already exists.
+    void set_formatter_(std::unique_ptr<spdlog::formatter> sinkFormatter) override
+    {
+        spdlog::sinks::base_sink<Mutex>::set_formatter_(std::move(sinkFormatter));
+
+        if (m_RealSink)
+            m_RealSink->set_formatter(this->formatter_->clone());
+    }
+
 private:
-    /// Attempts to create the underlying sink exactly once, and prevents future
-    /// retries after a failed construction. This keeps the logger alive even if
-    /// the file cannot be opened or the path is invalid.
+
     void try_init_()
     {
         try
         {
-            m_RealSink = m_Factory();
+            auto sink = m_Factory();
+
+            if (sink)
+            {
+                // Ensure the new sink uses the same formatting as this one.
+                sink->set_formatter(this->formatter_->clone());
+                m_RealSink = std::move(sink);
+            } else {
+                m_InitFailed = true;
+            }
+
         }
         catch (...)
         {
             m_InitFailed = true;
         }
 
-        // Release the factory closure immediately after first-use creation;
-        // we do not want to keep a lambda capturing large state around.
+        // Release the factory once initialization is complete.
         m_Factory = nullptr;
     }
 
@@ -80,10 +107,10 @@ private:
     bool             m_InitFailed = false;
 };
 
-/// Thread-safe variant. Suitable for the vast majority of cases.
+// Thread-safe variant for concurrent access.
 using LazyFileSink_mt = LazyFileSink<std::mutex>;
 
-/// Single-threaded variant. Only use when the owning logger runs on one thread.
+// Non-thread-safe variant for single-threaded access.
 using LazyFileSink_st = LazyFileSink<spdlog::details::null_mutex>;
 
 } // namespace vigil::detail

@@ -235,6 +235,7 @@ TEST(LogSystemTest, LogFileIsNotCreatedWhenNothingIsLogged)
     LogSystemConfig config;
     config.Name    = "lazy_empty";
     config.LogFile = "lazy_empty.log";
+    config.FileCreation = FileCreationMode::Lazy;
     vigil::test::ScopedRegistry registry(config);
 
     LogSystem::FlushAll(); // flush with nothing written must not create the file
@@ -250,6 +251,7 @@ TEST(LogSystemTest, LogFileIsCreatedOnceFirstMessageIsLogged)
     LogSystemConfig config;
     config.Name    = "lazy_create";
     config.LogFile = "lazy_create.log";
+    config.FileCreation = vigil::FileCreationMode::Lazy;
     vigil::test::ScopedRegistry registry(config);
 
     ASSERT_FALSE(std::filesystem::exists(logPath));
@@ -267,6 +269,7 @@ TEST(LogSystemTest, MessagesBelowFileLevelDoNotCreateTheLogFile)
     LogSystemConfig config;
     config.Name    = "lazy_filter";
     config.LogFile = "lazy_filter.log";
+    config.FileCreation = vigil::FileCreationMode::Lazy;
     vigil::test::ScopedRegistry registry(config);
 
     // File sink defaults to Trace, so set it to Error to filter Debug/Info.
@@ -279,5 +282,19 @@ TEST(LogSystemTest, MessagesBelowFileLevelDoNotCreateTheLogFile)
         << "File was created despite all messages being below the file-level filter";
 
     LogSystem::Main().Error("above filter — must create file");
+    ASSERT_TRUE(std::filesystem::exists(logPath));
+}
+
+TEST(LogSystemTest, ImmediateModeCreatesLogFileOnInit)
+{
+    const auto logPath = vigil::test::kLogDir / "immediate_init.log";
+    std::filesystem::remove(logPath);
+
+    LogSystemConfig config;
+    config.Name     = "immediate_init";
+    config.LogFile  = "immediate_init.log";
+    config.FileCreation = FileCreationMode::Immediate;
+    vigil::test::ScopedRegistry registry(config);
+
     ASSERT_TRUE(std::filesystem::exists(logPath));
 }
