@@ -165,7 +165,7 @@
     },
     {
       "name": "windows-vs-ci",
-      "displayName": "Windows - VS - CI (warnings as errors)",
+      "displayName": "Windows - VS - CI (Warnings as Errors)",
       "inherits": [
         "cfg-werror",
         "cfg-dev",
@@ -226,7 +226,7 @@
     },
     {
       "name": "windows-ninja-ci",
-      "displayName": "Windows - Ninja - CI (warnings as errors)",
+      "displayName": "Windows - Ninja - CI (Clang-Tidy, Warnings as Errors)",
       "cacheVariables": {
         "VIGIL_ENABLE_CLANG_TIDY": true
       },
@@ -290,7 +290,7 @@
     },
     {
       "name": "linux-ci",
-      "displayName": "Linux - Ninja - CI (warnings as errors)",
+      "displayName": "Linux - Ninja - CI (Clang-Tidy, Warnings as Errors)",
       "cacheVariables": {
         "VIGIL_ENABLE_CLANG_TIDY": true
       },
@@ -354,7 +354,7 @@
     },
     {
       "name": "macos-ci",
-      "displayName": "macOS - Ninja - CI (warnings as errors)",
+      "displayName": "macOS - Ninja - CI (Clang-Tidy, Warnings as Errors)",
       "cacheVariables": {
         "VIGIL_ENABLE_CLANG_TIDY": true
       },
