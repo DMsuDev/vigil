@@ -13,7 +13,7 @@ This page takes you from zero to a working Vigil build: requirements, the three 
 
 | Item          | Requirement                                                                                                                                           |
 | :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language      | C++17 or newer for the library. The bundled examples use C++20 (designated initializers).                                                             |
+| Language      | C++17 or newer for the library.                                                                                                                       |
 | Build system  | CMake 3.28 or newer.                                                                                                                                  |
 | Platforms     | Windows, Linux, macOS.                                                                                                                                |
 | Compilers     | MSVC, clang-cl, Clang, GCC. CI covers GCC 13 and Clang 18 on Linux, MSVC on Windows, and the default Xcode toolchain on macOS (arm64).                |
@@ -112,8 +112,6 @@ int main()
     vigil::LogSystem::Shutdown();
 }
 ```
-
-The examples in this documentation sometimes use designated initializers, for example `vigil::LogSystem::Init({ .Name = "MyApp" })`. They require C++20. In C++17 assign the fields of the config struct as shown above.
 
 Running the program prints the message to the console and creates `logs/MyApp.log`. The file is only created once the first message reaches it. Continue with the [User guide](user-guide.md).
 
@@ -244,10 +242,6 @@ These tests pass `CMAKE_BUILD_TYPE` to `ctest --build-and-test`, and multi-confi
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVIGIL_CRASH_TESTS=ON
 ```
-
-### Examples do not compile
-
-The examples use designated initializers and need C++20. They are built that way automatically when `VIGIL_BUILD_EXAMPLES=ON`.
 
 ### Still stuck?
 

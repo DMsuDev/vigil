@@ -35,11 +35,13 @@ int main()
     std::cout << "CrashGuard installed.\n";
 
     // Vigil logging can be initialized independently.
-    vigil::LogSystem::Init({
-        .Name = "crash_guard_example",
-        .LogDir = "logs/crash_guard",
-        .ConsoleLevel = vigil::LogLevel::Trace
-    });
+
+    vigil::LogSystemConfig config;
+    config.Name = "crash_guard_example";
+    config.LogDir = "logs/crash_guard";
+    config.ConsoleLevel = vigil::LogLevel::Trace;
+
+    vigil::LogSystem::Init(config);
 
     // Repeated installation is safe; the first installation wins.
     vigil::CrashHandler::Install();

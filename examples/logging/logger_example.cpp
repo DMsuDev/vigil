@@ -22,12 +22,14 @@
 // Example Initialization Macro
 // ============================================================================
 
-#define VIGIL_EXAMPLE_INIT                     \
-    vigil::LogSystem::Init({                   \
-        .Name         = "Example",             \
-        .LogDir       = "logs/named",          \
-        .ConsoleLevel = vigil::LogLevel::Trace \
-    });
+#define VIGIL_EXAMPLE_INIT                            \
+    do {                                              \
+        vigil::LogSystemConfig config;                \
+        config.Name = "Example";                      \
+        config.LogDir = "logs/named";                 \
+        config.ConsoleLevel = vigil::LogLevel::Trace; \
+        vigil::LogSystem::Init(config);               \
+    } while (false)
 
 // ============================================================================
 // Demos
@@ -121,12 +123,13 @@ static void Demo_NamedLoggers()
     VIGIL_LOG_NAMED("Network", vigil::LogLevel::Warn, "Connection retry attempt #{}", 1);
 
     // Named logger with a dedicated file sink and custom file level.
-    vigil::LogSystem::Create({
-        .Name      = "Physics",
-        .LogFile   = "physics.log",
-        .FileMode  = vigil::FileOpenMode::Truncate,
-        .FileLevel = vigil::LogLevel::Debug,
-    });
+    vigil::LogConfig config;
+    config.Name = "Physics";
+    config.LogFile = "physics.log";
+    config.FileMode = vigil::FileOpenMode::Truncate;
+    config.FileLevel = vigil::LogLevel::Debug;
+
+    vigil::LogSystem::Create(config);
 
     vigil::LogSystem::Get("Physics").Debug("Simulation step complete.");
 
@@ -232,22 +235,26 @@ static void Demo_LifecycleHooks()
     VIGIL_EXAMPLE_INIT;
 
     // Register hooks to observe logging events without modifying the pipeline.
-    vigil::LogSystem::SetHooks({
-        .OnMessage = [](const vigil::LogMessageEvent& e)
-        {
-            std::cout << "[Hook] Message captured at level "
-                      << vigil::ToString(e.Level) << ": " << e.Message << "\n";
-        },
-        .OnLevelChange = [](const vigil::LevelChangeEvent& e)
-        {
-            std::cout << "[Hook] Logger '" << e.LoggerName << "' level changed from "
-                      << vigil::ToString(e.OldLevel) << " to " << vigil::ToString(e.NewLevel) << ".\n";
-        },
-        .OnFlush = [](const vigil::FlushEvent& e)
-        {
-            std::cout << "[Hook] Flush triggered on logger '" << e.LoggerName << "'.\n";
-        },
-    });
+    vigil::LogHooks hooks;
+
+    hooks.OnMessage = [](const vigil::LogMessageEvent& e)
+    {
+        std::cout << "[Hook] Message captured at level "
+                << vigil::ToString(e.Level) << ": " << e.Message << "\n";
+    };
+
+    hooks.OnLevelChange = [](const vigil::LevelChangeEvent& e)
+    {
+        std::cout << "[Hook] Logger '" << e.LoggerName << "' level changed from "
+                << vigil::ToString(e.OldLevel) << " to " << vigil::ToString(e.NewLevel) << ".\n";
+    };
+
+    hooks.OnFlush = [](const vigil::FlushEvent& e)
+    {
+        std::cout << "[Hook] Flush triggered on logger '" << e.LoggerName << "'.\n";
+    };
+
+    vigil::LogSystem::SetHooks(hooks);
 
     vigil::Info("This message will be intercepted by the OnMessage hook.");
 

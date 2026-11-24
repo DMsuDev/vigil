@@ -19,12 +19,14 @@
 // Example Initialization Macro
 // ============================================================================
 
-#define VIGIL_EXAMPLE_INIT(name)               \
-    vigil::LogSystem::Init({                   \
-        .Name         = (name),                \
-        .LogDir       = "logs/hooks",          \
-        .ConsoleLevel = vigil::LogLevel::Trace \
-    });
+#define VIGIL_EXAMPLE_INIT(name)                      \
+    do {                                              \
+        vigil::LogSystemConfig config;                \
+        config.Name = (name);                         \
+        config.LogDir = "logs/hooks";                  \
+        config.ConsoleLevel = vigil::LogLevel::Trace; \
+        vigil::LogSystem::Init(config);               \
+    } while (false)
 
 
 // Simulates an in-app console that receives log messages (e.g. a game editor).
@@ -42,7 +44,7 @@ struct AppConsole
 
     void Push(const vigil::LogMessageEvent& e)
     {
-        Entries.push_back({ .Level=e.Level, .Message=std::string(e.Message), .LoggerName=std::string(e.LoggerName) });
+        Entries.push_back({ e.Level, std::string(e.Message), std::string(e.LoggerName) });
         std::cout << "[AppConsole] [" << vigil::ToString(e.Level) << "] "
                   << "[" << e.LoggerName << "] " << e.Message << "\n";
     }
@@ -102,25 +104,34 @@ static void Demo_SetHooks()
 
     VIGIL_EXAMPLE_INIT("HooksDemo");
 
-    vigil::LogSystem::SetHooks({
-        .OnMessage = [&console](const vigil::LogMessageEvent& e) {
-            console.Push(e);
-        },
-        .OnLevelChange = [](const vigil::LevelChangeEvent& e) {
-            std::cout << "[Hook] Level changed"
-                      << (e.LoggerName.empty() ? " globally" : " on '" + std::string(e.LoggerName) + "'")
-                      << ": " << vigil::ToString(e.OldLevel)
-                      << " -> " << vigil::ToString(e.NewLevel) << "\n";
-        },
-        .OnFlush = [](const vigil::FlushEvent& e) {
-            std::cout << "[Hook] Flush triggered"
-                      << (e.LoggerName.empty() ? " (all loggers)" : " on '" + std::string(e.LoggerName) + "'")
-                      << "\n";
-        },
-        .OnShutdown = [] {
-            std::cout << "\n[Hook] LogSystem shutting down\n";
-        },
-    });
+    vigil::LogHooks hooks;
+
+    hooks.OnMessage = [&console](const vigil::LogMessageEvent& e)
+    {
+        console.Push(e);
+    };
+
+    hooks.OnLevelChange = [](const vigil::LevelChangeEvent& e)
+    {
+        std::cout << "[Hook] Level changed"
+                << (e.LoggerName.empty() ? " globally" : " on '" + std::string(e.LoggerName) + "'")
+                << ": " << vigil::ToString(e.OldLevel)
+                << " -> " << vigil::ToString(e.NewLevel) << "\n";
+    };
+
+    hooks.OnFlush = [](const vigil::FlushEvent& e)
+    {
+        std::cout << "[Hook] Flush triggered"
+                << (e.LoggerName.empty() ? " (all loggers)" : " on '" + std::string(e.LoggerName) + "'")
+                << "\n";
+    };
+
+    hooks.OnShutdown = []
+    {
+        std::cout << "\n[Hook] LogSystem shutting down\n";
+    };
+
+    vigil::LogSystem::SetHooks(hooks);
 
     // Basic logging — OnMessage should fire for each
     VIGIL_LOG_INFO("Application started");

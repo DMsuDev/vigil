@@ -9,7 +9,7 @@ Short, practical rules for AI agents and new contributors changing **Vigil**, a 
 
 | Item           | Value                                                                                 |
 | :------------- | :------------------------------------------------------------------------------------ |
-| Language       | C++17 for the library. Examples and tests may use C++20.                              |
+| Language       | C++17 for the library.                                                                |
 | Build          | CMake 3.28+, presets in `CMakePresets.json`                                           |
 | Platforms      | Windows, Linux, macOS                                                                 |
 | Dependencies   | `fmt` (public), `spdlog` (private), `libbacktrace` (POSIX), all vendored in `vendor/` |
@@ -27,7 +27,7 @@ Short, practical rules for AI agents and new contributors changing **Vigil**, a 
 | `tests/unit/`       | GoogleTest unit suite.                                                                 |
 | `tests/crash/`      | Crash integration harness (processes that die on purpose).                             |
 | `tests/cmake_*`     | Consumer tests (`FetchContent`, `add_subdirectory`, `find_package`).                   |
-| `examples/`         | One program per feature. Require C++20.                                                |
+| `examples/`         | One program per feature.                                                               |
 | `docs/`             | Getting started, user guide, architecture, development.                                |
 | `CMakePresets.json` | Dev, CI, package, and consumer presets.                                                |
 

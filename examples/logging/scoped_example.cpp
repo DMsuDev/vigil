@@ -25,12 +25,15 @@
 // Example Initialization Macro
 // ============================================================================
 
-#define VIGIL_EXAMPLE_INIT                     \
-    vigil::LogSystem::Init({                   \
-        .Name         = "ScopedExample",       \
-        .LogDir       = "logs/scoped",         \
-        .ConsoleLevel = vigil::LogLevel::Trace \
-    });
+#define VIGIL_EXAMPLE_INIT                            \
+    do {                                              \
+        vigil::LogSystemConfig config;                \
+        config.Name = "ScopedExample";                \
+        config.LogDir = "logs/scoped";                \
+        config.ConsoleLevel = vigil::LogLevel::Trace; \
+        vigil::LogSystem::Init(config);               \
+    } while (false)
+
 
 // ============================================================================
 // Demos

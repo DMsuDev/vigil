@@ -27,9 +27,7 @@ function(vigil_add_example target_name source_file category)
   add_executable(${target_name} "${abs_source_file}")
 
   target_link_libraries(${target_name} PRIVATE vigil::vigil)
-
-  # Enable C++20 for examples (designated initializers) while keeping library C++17
-  target_compile_features(${target_name} PRIVATE cxx_std_20)
+  target_compile_features(${target_name} PRIVATE cxx_std_17)
 
   # ----------------------------------------------------------------------------
   # Windows Icon Integration (.rc)

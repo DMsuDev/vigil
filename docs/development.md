@@ -47,7 +47,6 @@ Notes:
 - Debug and RelWithDebInfo builds turn assertions and scoped logging on by default.
 - The same sources must build as a **static** and a **shared** library. When you touch exports, check both (`-DBUILD_SHARED_LIBS=ON`).
 - Build under C++17 **and** C++20 (`-DCMAKE_CXX_STANDARD=17`) when you touch macros or public headers: `assert.h` has a separate implementation for each.
-- Library code must not depend on C++20 features. Only examples and tests may use them.
 
 ## Testing
 
