@@ -107,30 +107,28 @@ namespace detail {
 
 void ChangeLevel(LoggerImpl& impl, LogLevel level)
 {
-    // Inside the sink lock the registry lock must not be taken, so the change
-    // is applied silently.
+    // Inside OnMessage the sink lock is held, and g_Mutex must not be taken
+    // here (lock-order inversion). Apply silently.
     if (g_InMessageCallback)
     {
         UpdateLevel(impl, level);
         return;
     }
 
-    // Copy before locking: the view points into spdlog's storage.
-    const std::string loggerName{impl.Name()};
-
     LevelChangeCallback callback;
-    LogLevel oldLevel;
+    LogLevel            oldLevel;
+    std::string         loggerName;
     {
-        // Held during the update so Shutdown() or a logger removal cannot
-        // destroy `impl` concurrently.
+        // Copy the name while locked: the view points into spdlog's storage.
         std::scoped_lock lock(g_Mutex);
-        oldLevel = UpdateLevel(impl, level);
-
-        if (LogSystem::IsInitialized())
-            callback = g_Hooks.Hooks.OnLevelChange;
+        loggerName = std::string{impl.Name()};
+        oldLevel   = UpdateLevel(impl, level);
+        callback   = g_Hooks.Hooks.OnLevelChange; // null after Shutdown()
     }
 
-    detail::FireHook<detail::LevelChangeHook>(callback, LevelChangeEvent{ loggerName, oldLevel, level });
+    // Fire outside the lock so the callback can call back into LogSystem.
+    detail::FireHook<detail::LevelChangeHook>(
+        callback, LevelChangeEvent{ loggerName, oldLevel, level });
 }
 
 } // namespace detail
