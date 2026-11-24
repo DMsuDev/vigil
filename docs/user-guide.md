@@ -12,7 +12,6 @@ This guide covers every public feature of Vigil. Each section is self-contained,
     - [Sinks, files, and flushing](#sinks-files-and-flushing)
     - [Named loggers](#named-loggers)
     - [Asynchronous logging](#asynchronous-logging)
-    - [Before Init and after Shutdown](#before-init-and-after-shutdown)
   - [Rate-limited logging](#rate-limited-logging)
   - [Lifecycle hooks](#lifecycle-hooks)
   - [Assertions](#assertions)
@@ -35,7 +34,6 @@ This guide covers every public feature of Vigil. Each section is self-contained,
 
 - Include `<vigil/vigil.h>`. Everything lives in the `vigil` namespace.
 - Headers under `vigil/detail/` are installed only because public headers include them. Treat them as internal: they carry no stability guarantee.
-- Several examples use designated initializers (`{ .Name = "App" }`), which need C++20. In C++17 create the config struct and assign its fields.
 - Formatting uses [`fmt`](https://fmt.dev) syntax: `"{}"`, `"{:08d}"`, `"{1} {0}"`.
 - Logging calls are safe to make from multiple threads. Registry operations (`Create`, `Remove`, `SetMain`, level changes, hooks) are serialized internally.
 
@@ -249,18 +247,6 @@ vigil::LogSystem::Init({ .Name = "App", .Async = true, .AsyncQueueSize = 16384 }
 - **If the queue fills up, the oldest queued messages are overwritten.** Size the queue for your peak burst.
 - With an asynchronous main logger, Vigil flushes every second. `Shutdown()` drains the queue, so no queued message is lost on a clean exit.
 - `OnMessage` hooks run on the background thread for asynchronous loggers.
-
-### Before Init and after Shutdown
-
-| Call                                                      | Before `Init()` / after `Shutdown()`                                                                                                  |
-| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
-| Free functions, enabled `VIGIL_LOG_*` macros              | Arguments are evaluated, then an assertion fails if enabled; otherwise one warning is printed on `stderr` and the message is dropped. |
-| `VIGIL_LOG_NAMED`                                         | Assertion failure if enabled; otherwise one warning on `stderr`. The logger name, level, and message arguments are not evaluated.     |
-| `LogSystem::Main`, `Create`, `Get`                        | Throw `std::logic_error`.                                                                                                             |
-| `LogSystem::Find`                                         | Returns `nullptr`.                                                                                                                    |
-| `Remove`, `SetMain`, level setters, `Flush`, hook setters | Silent no-op.                                                                                                                         |
-
-Compile-time-disabled `VIGIL_LOG_*` macros do not evaluate their arguments, regardless of initialization. Because hook setters are no-ops before `Init()`, register hooks after initializing. Hooks are cleared by `Shutdown()`.
 
 **Threading and shutdown**
 

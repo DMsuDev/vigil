@@ -10,10 +10,7 @@ Everything you need to work on Vigil day to day: building, testing, static analy
   - [Code style](#code-style)
   - [Pre-commit hooks](#pre-commit-hooks)
   - [Commits and changelog](#commits-and-changelog)
-  - [Continuous integration](#continuous-integration)
   - [Versioning and releases](#versioning-and-releases)
-  - [Writing documentation](#writing-documentation)
-  - [Pull request checklist](#pull-request-checklist)
 
 ## Prerequisites
 
@@ -139,20 +136,6 @@ Vigil follows [Conventional Commits](https://www.conventionalcommits.org). The c
 
 Mark breaking changes with `!` after the type or scope (`feat(api)!: ...`) or a `BREAKING CHANGE:` footer. Use the `docs(api)` scope for documentation changes users should see in release notes (API behavior, new options); plain `docs:` commits stay out of the changelog.
 
-## Continuous integration
-
-| Workflow          | Trigger               | What it does                                                                                        |
-| :---------------- | :-------------------- | :-------------------------------------------------------------------------------------------------- |
-| `linux-build`     | Push and pull request | GCC and Clang, C++20 and C++23, static and shared, Debug and Release; runs the unit tests.          |
-| `windows-build`   | Push and pull request | MSVC, Win32 and x64, C++20 and C++23, static and shared, Debug and Release.                         |
-| `macos-build`     | Push and pull request | macOS arm64 build and unit tests.                                                                   |
-| `integration`     | Push and pull request | Crash tests and consumer tests on the three platforms.                                              |
-| `security-codeql` | See the workflow file | CodeQL analysis of the C++ sources.                                                                 |
-| `pre-release`     | Manual                | Builds a pre-release (`-WIP` version) and publishes it as a GitHub pre-release.                     |
-| `publish-release` | Release published     | Builds static packages for Linux x64, Windows x64, and macOS arm64 and uploads them with checksums. |
-
-Dependabot keeps GitHub Actions up to date.
-
 ## Versioning and releases
 
 Vigil uses [Semantic Versioning](https://semver.org). `VERSION` is the single source of truth:
@@ -169,22 +152,3 @@ To cut a release:
 4. Bump `VERSION` to the next `-WIP` version.
 
 Pre-releases are published manually from the `pre-release` workflow and tagged from the `-WIP` version in `VERSION`.
-
-## Writing documentation
-
-- Everything is in English. Keep the README short and move detail into `docs/`.
-- One topic, one place: link instead of copying. Feature behavior belongs in the [User guide](user-guide.md), build and options in [Getting started](getting-started.md), internals in [Architecture](architecture.md).
-- Code samples must compile. Prefer C++17-compatible samples and state when C++20 is required.
-- Keep the CMake options table in Getting started and the `Debug`-dependent defaults in sync with the root `CMakeLists.txt`.
-- When you add or move files, update the repository map in [AGENTS.md](https://github.com/DMsuDev/vigil/blob/main/AGENTS.md).
-- Run `pre-commit run --all-files` to catch markdown and spelling problems.
-
-## Pull request checklist
-
-- [ ] The change builds on your platform as a static **and** shared library.
-- [ ] Unit tests added or updated, and `ctest` passes.
-- [ ] Builds without warnings under the strict warning set.
-- [ ] Public headers: exports marked `VIGIL_API`, new headers listed in `VIGIL_HEADERS`.
-- [ ] Behavior changes are reflected in the [User guide](user-guide.md) and, if user-visible, in `examples/`.
-- [ ] Commit messages follow Conventional Commits.
-- [ ] `pre-commit run --all-files` is clean.
