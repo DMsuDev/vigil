@@ -23,27 +23,11 @@
 #include <utility>
 
 // Internal guard to ensure the logging system is initialized before proceeding.
-#if defined(VIGIL_ENABLE_ASSERTS)
-    #define VIGIL_LOG_GUARD()                                   \
-        do {                                                    \
-            VIGIL_ASSERT_MSG(LogSystem::IsInitialized(),        \
-                "Vigil logging API called before Init().");     \
-            if (!LogSystem::IsInitialized())                    \
-            {                                                   \
-                LogSystem::WarnUninitializedOnce();             \
-                return;                                         \
-            }                                                   \
-        } while (0)
-#else
-    #define VIGIL_LOG_GUARD()                                   \
-        do {                                                    \
-            if (!LogSystem::IsInitialized())                    \
-            {                                                   \
-                LogSystem::WarnUninitializedOnce();             \
-                return;                                         \
-            }                                                   \
-        } while (0)
-#endif
+#define VIGIL_LOG_GUARD()                          \
+    do {                                           \
+        if (!::vigil::detail::EnsureInitialized()) \
+            return;                                \
+    } while (0)
 
 /**
  * @file log_system.h
@@ -175,10 +159,6 @@ public:
 
     /// @brief True after Init() has completed successfully.
     [[nodiscard]] static bool IsInitialized() noexcept;
-
-    /// @brief Prints a one-time warning to stderr about logging used before Init().
-    /// @note Internal helper for the logging guards; subsequent calls are no-ops.
-    static void WarnUninitializedOnce() noexcept;
 
     // =========================================================== //
     //                     HOOKS REGISTRATION                      //
@@ -407,6 +387,22 @@ public:
     static void Flush(std::string_view name);
 };
 
+namespace detail {
+
+    /// @internal Emits a warning if the logging system is not initialized.
+    VIGIL_API VIGIL_NOINLINE void WarnUninitializedOnce() noexcept;
+
+    /// @internal Ensures the logging system is initialized, emitting a warning if not.
+    [[nodiscard]] inline bool EnsureInitialized() noexcept
+    {
+        if (VIGIL_LIKELY(LogSystem::IsInitialized()))
+            return true;
+        WarnUninitializedOnce();
+        return false;
+    }
+
+} // namespace detail
+
 // ============================================================================
 // Free-function logging API
 // ============================================================================
@@ -608,18 +604,12 @@ void Log(LogLevel level, detail::FormatString<Args...> message, Args&&... args)
  * @param level Runtime @ref vigil::LogLevel for this entry.
  * @param ...   Format string (`fmt` syntax) followed by arguments.
  */
-#define VIGIL_LOG_NAMED(name, level, ...)                                         \
-    do {                                                                          \
-        if (::vigil::LogSystem::IsInitialized())                                  \
-        {                                                                         \
-            if (::vigil::IsLevelActive(level))                                    \
-                ::vigil::LogSystem::Create(name).Log(level, __VA_ARGS__);         \
-        }                                                                         \
-        else                                                                      \
-        {                                                                         \
-            VIGIL_ASSERT_MSG(false, "Vigil logging API called before Init().");   \
-            ::vigil::LogSystem::WarnUninitializedOnce();                          \
-        }                                                                         \
+#define VIGIL_LOG_NAMED(name, level, ...)                                 \
+    do {                                                                  \
+        if (!::vigil::detail::EnsureInitialized())                        \
+            break;                                                        \
+        if (::vigil::IsLevelActive(level))                                \
+            ::vigil::LogSystem::Create(name).Log(level, __VA_ARGS__);     \
     } while (0)
 
 /** @} */

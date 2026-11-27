@@ -105,6 +105,22 @@ LogLevel UpdateLevel(detail::LoggerImpl& impl, LogLevel level)
 
 namespace detail {
 
+void WarnUninitializedOnce() noexcept
+{
+    static std::atomic<bool> warned{false};
+
+    if (!warned.exchange(true, std::memory_order_relaxed))
+    {
+        std::fputs("[vigil] warning: logging used while LogSystem is not initialized "
+                   "(Init() not called, failed, or Shutdown() already ran); "
+                   "messages are dropped.\n", stderr);
+    }
+
+#if defined(VIGIL_ENABLE_ASSERTS)
+    VIGIL_ASSERT_MSG(false, "Vigil logging API called before Init().");
+#endif
+}
+
 void ChangeLevel(LoggerImpl& impl, LogLevel level)
 {
     // Inside OnMessage the sink lock is held, and g_Mutex must not be taken
@@ -131,7 +147,7 @@ void ChangeLevel(LoggerImpl& impl, LogLevel level)
         callback, LevelChangeEvent{ loggerName, oldLevel, level });
 }
 
-} // namespace detail
+} // namespace vigil::detail
 
 //==============================================================================
 // Path helpers
@@ -563,16 +579,6 @@ void LogSystem::SetMain(std::string_view name)
 bool LogSystem::IsInitialized() noexcept
 {
     return g_Initialized.load(std::memory_order_acquire);
-}
-
-void LogSystem::WarnUninitializedOnce() noexcept
-{
-    static std::atomic<bool> warned{false};
-    if (!warned.exchange(true))
-    {
-        std::fputs("[vigil] warning: logging used while LogSystem is not initialized "
-                   "(Init() not called or failed); messages are dropped.\n", stderr);
-    }
 }
 
 Logger& LogSystem::Main()
