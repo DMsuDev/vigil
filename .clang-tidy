@@ -84,10 +84,10 @@ Checks:
 - cppcoreguidelines-prefer-member-initializer
 - cppcoreguidelines-pro-type-member-init # We want to use default member initializers
 - cppcoreguidelines-slicing
-- cppcoreguidelines-special-member-functions
 - cppcoreguidelines-virtual-class-destructor
 - cppcoreguidelines-avoid-capturing-lambda-coroutines
 - cppcoreguidelines-rvalue-reference-param-not-moved
+- -cppcoreguidelines-special-member-functions # We want to keep defaulted and deleted special member functions as is.
 
 # TODO: review later
 - -readability-make-member-function-const # False positives
