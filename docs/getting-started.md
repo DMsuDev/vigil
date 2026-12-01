@@ -35,7 +35,7 @@ include(FetchContent)
 FetchContent_Declare(
   vigil
   GIT_REPOSITORY https://github.com/DMsuDev/vigil.git
-  GIT_TAG        v0.8.2  # pin to a release tag (use the latest tag available)
+  GIT_TAG        <version> # Replace <version> with the desired release tag or commit hash
   GIT_SHALLOW    TRUE
 )
 
@@ -43,7 +43,9 @@ FetchContent_MakeAvailable(vigil)
 target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
-For a commit hash instead of a tag, remove `GIT_SHALLOW`: CMake only supports
+> [!NOTE]
+> For a commit hash instead of a tag, remove `GIT_SHALLOW`
+> CMake only supports
 branch and tag names with shallow Git clones.
 
 ### Option 2: Subdirectory
@@ -55,7 +57,9 @@ add_subdirectory(vendor/vigil)
 target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
-When Vigil is consumed through Option 1 or 2 it builds as a subproject: its tests, examples, and strict warnings are `OFF` by default, so your build is not affected. The vendored `fmt` and `spdlog` are used.
+`fmt` and `spdlog` are bundled and built as static libraries. If your project already
+defines the `fmt::fmt` or `spdlog::spdlog` targets before adding Vigil, those are reused
+instead, so add your own copies first.
 
 ### Option 3: Installed package
 
@@ -92,7 +96,7 @@ An install contains:
 Pre-built static archives for Linux x64, Windows x64, and macOS arm64 are attached to each [GitHub release](https://github.com/DMsuDev/vigil/releases), together with a `SHA256SUMS.txt` file.
 
 > [!NOTE]
-> CMake is the best-supported way to consume Vigil. The `Vigil.pc` file only describes Vigil itself: you must also link `fmt` and the vendored libraries, add `/Zc:preprocessor` on MSVC, and remember that Debug builds produce `vigild` (debug postfix `d`).
+> CMake is the recommended way to consume Vigil. The `Vigil.pc` file only describes Vigil itself; you must also link `fmt` and the vendored dependencies, and enable `/Zc:preprocessor` when using MSVC.
 
 ## Your first program
 
@@ -242,7 +246,3 @@ These tests pass `CMAKE_BUILD_TYPE` to `ctest --build-and-test`, and multi-confi
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVIGIL_CRASH_TESTS=ON
 ```
-
-### Still stuck?
-
-Search the [open and closed issues](https://github.com/DMsuDev/vigil/issues), then open a [bug report](https://github.com/DMsuDev/vigil/issues/new?template=bug_report.yml) with your Vigil version, compiler, and CMake version. For open-ended questions use [Discussions](https://github.com/DMsuDev/vigil/discussions).

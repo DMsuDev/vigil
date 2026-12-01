@@ -21,9 +21,7 @@
 
 ## Overview
 
-**Vigil** is a C++ logging and diagnostics library built on [spdlog](https://github.com/gabime/spdlog) that brings together three essential tools for application development: **structured logging, assertions, and crash handling**.
-
-It provides a unified foundation for recording application events, detecting unexpected conditions, and capturing diagnostic information when failures occur.
+**Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com/gabime/spdlog). Overall, the library serves as a shared set of utilities for my own projects.
 
 Vigil supports **C++17 and later** on **Linux**, **Windows**, and **macOS**.
 
@@ -46,7 +44,7 @@ include(FetchContent)
 FetchContent_Declare(
   vigil
   GIT_REPOSITORY https://github.com/DMsuDev/vigil.git
-  GIT_TAG        v0.8.2 # Pin to a release tag
+  GIT_TAG        <version> # Replace <version> with the desired release tag or commit hash
   GIT_SHALLOW    TRUE
 )
 
@@ -54,7 +52,7 @@ FetchContent_MakeAvailable(vigil)
 target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
-Other integration methods, including `add_subdirectory()` and installed-package (`find_package`) setups, are covered in [Getting started](docs/getting-started.md#adding-vigil-to-your-project).
+See the [Getting started](docs/getting-started.md#adding-vigil-to-your-project) guide for additional integration options and configuration details.
 
 ### 2. Basic usage
 
@@ -114,8 +112,6 @@ Fully worked examples covering the library's features are available under [`exam
 ## Contributing
 
 Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com/DMsuDev/vigil/blob/main/CONTRIBUTING.md) before submitting changes.
-
-For AI-assisted contributions, see [AGENTS.md](https://github.com/DMsuDev/vigil/blob/main/AGENTS.md).
 
 ## License
 
