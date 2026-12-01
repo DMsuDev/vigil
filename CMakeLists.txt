@@ -24,14 +24,6 @@ list(APPEND CMAKE_MODULE_PATH
   "${VIGIL_BASE_FOLDER}/cmake/vendor"
 )
 
-# ------------------------------------------------------------------------------
-#  Project Configuration
-# ------------------------------------------------------------------------------
-# Enable compile commands for top-level project
-if(PROJECT_IS_TOP_LEVEL)
-  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-endif()
-
 include("${VIGIL_BASE_FOLDER}/cmake/helpers/build_helpers.cmake")
 
 # ------------------------------------------------------------------------------
@@ -39,12 +31,23 @@ include("${VIGIL_BASE_FOLDER}/cmake/helpers/build_helpers.cmake")
 # ------------------------------------------------------------------------------
 vigil_load_version(VIGIL_VERSION VIGIL_PLAIN_VERSION)
 
+# ------------------------------------------------------------------------------
+#  Project Configuration
+# ------------------------------------------------------------------------------
 project(Vigil
   LANGUAGES   C CXX
   VERSION     ${VIGIL_PLAIN_VERSION}
   DESCRIPTION "Cross-platform diagnostics library for C++."
 )
 message(STATUS "${PROJECT_NAME} version: ${VIGIL_VERSION}")
+
+# Standard install directory names (bin/, lib/, include/, ...).
+include(GNUInstallDirs)
+
+# Enable compile commands for clangd / clang-tidy.
+if(PROJECT_IS_TOP_LEVEL AND NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS)
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
 
 vigil_configure_cmake()
 
@@ -88,16 +91,17 @@ if (DEFINED CMAKE_TOOLCHAIN_FILE)
 endif()
 
 if(VIGIL_INSTALL AND NOT VIGIL_USE_SYSTEM_FMT)
-  message(WARNING
-    "[Vigil] VIGIL_USE_SYSTEM_FMT=OFF is incompatible with VIGIL_INSTALL=ON "
-    "(fmt appears in Vigil's public headers). Forcing VIGIL_USE_SYSTEM_FMT=ON.")
-  set(VIGIL_USE_SYSTEM_FMT ON CACHE BOOL "Use system-installed fmt instead of the vendored copy." FORCE)
+  message(FATAL_ERROR
+    "[Vigil] VIGIL_INSTALL=ON requires VIGIL_USE_SYSTEM_FMT=ON because "
+    "fmt appears in Vigil's public headers.\n"
+    "Set -DVIGIL_USE_SYSTEM_FMT=ON or disable installation with "
+    "-DVIGIL_INSTALL=OFF.")
 endif()
 
 if(VIGIL_WARNINGS_AS_ERRORS AND NOT VIGIL_BUILD_WARNINGS)
   message(WARNING
-    "[Vigil] VIGIL_WARNINGS_AS_ERRORS=ON requires VIGIL_BUILD_WARNINGS=ON. "
-    "Either set both to ON or disable WARNINGS_AS_ERRORS.")
+    "[Vigil] VIGIL_WARNINGS_AS_ERRORS=ON has no effect while "
+    "VIGIL_BUILD_WARNINGS=OFF. Set both to ON or disable WARNINGS_AS_ERRORS.")
 endif()
 
 if(VIGIL_INSTALL_TESTS_CLEANUP AND NOT VIGIL_BUILD_TESTS)
@@ -111,7 +115,11 @@ endif()
 # ------------------------------------------------------------------------------
 #  Global Settings
 # ------------------------------------------------------------------------------
-set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+if(PROJECT_IS_TOP_LEVEL)
+  set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+endif()
+
+vigil_configure_rpath()
 
 # ------------------------------------------------------------------------------
 #  Output Layout  (top-level only)

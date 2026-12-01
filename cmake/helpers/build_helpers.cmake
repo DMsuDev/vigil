@@ -70,10 +70,14 @@ endfunction()
 #
 # Declares a BOOL option with a different default for Debug and RelWithDebInfo,
 # including multi-config generators. Existing cache values are preserved.
+#
+# Note: the default is resolved at configure time. With multi-config generators
+# (Visual Studio, Xcode, Ninja Multi-Config) a single value applies to every
+# configuration, so Release builds get the debug default as well.
 # ------------------------------------------------------------------------------
 
 function(vigil_option_debug_default name docstring default debug_default)
-  # Must be captured BEFORE option() — after that call the cache entry always
+  # Must be captured BEFORE option(), after that call the cache entry always
   # exists, so this is the only point where "never set by the user" is
   # distinguishable from "left at the default".
   if(DEFINED CACHE{${name}})
@@ -96,35 +100,47 @@ endfunction()
 # ------------------------------------------------------------------------------
 # vigil_configure_cmake()
 #
-# Applies global CMake settings: RPATH for shared builds, default build type.
-# Call once from the root CMakeLists.txt before defining any target.
+# Applies the defaults build settings for a standalone build without altering
+# the parent's configuration.
+#
+# Call after project() and before declaring options.
 # ------------------------------------------------------------------------------
 
 function(vigil_configure_cmake)
-  # Include platform-specific install directory names (bin/, lib/, etc.)
-  if(PROJECT_IS_TOP_LEVEL)
-    include(GNUInstallDirs)
+  if(NOT PROJECT_IS_TOP_LEVEL)
+    return()
   endif()
 
-  # Configure RPATH for shared builds
-  if(BUILD_SHARED_LIBS)
-    if(APPLE)
-      set(CMAKE_INSTALL_RPATH "@loader_path" PARENT_SCOPE)
-      set(CMAKE_BUILD_RPATH   "@loader_path" PARENT_SCOPE)
-    elseif(UNIX)
-      set(CMAKE_INSTALL_RPATH "$ORIGIN" PARENT_SCOPE)
-      set(CMAKE_BUILD_RPATH   "$ORIGIN" PARENT_SCOPE)
-    endif()
-
-    set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "Enable position independent code for all targets" FORCE)
-    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON PARENT_SCOPE)
-  endif()
-
-  # Set default build type for single-config generators
   if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build configuration." FORCE)
     set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "RelWithDebInfo" "MinSizeRel")
   endif()
+endfunction()
+
+# ------------------------------------------------------------------------------
+# vigil_configure_rpath()
+#
+# Configures RPATH for shared builds so libraries can find their dependencies
+# alongside themselves, without relying on external environment variables.
+# Settings are scoped to Vigil and do not affect parent projects.
+#
+# Call after option() declarations and before defining any targets.
+# ------------------------------------------------------------------------------
+
+function(vigil_configure_rpath)
+  if(NOT VIGIL_BUILD_SHARED)
+    return()
+  endif()
+
+  if(APPLE)
+    set(CMAKE_INSTALL_RPATH "@loader_path" PARENT_SCOPE)
+    set(CMAKE_BUILD_RPATH   "@loader_path" PARENT_SCOPE)
+  elseif(UNIX)
+    set(CMAKE_INSTALL_RPATH "$ORIGIN" PARENT_SCOPE)
+    set(CMAKE_BUILD_RPATH   "$ORIGIN" PARENT_SCOPE)
+  endif()
+
+  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON PARENT_SCOPE)
 endfunction()
 
 # ------------------------------------------------------------------------------
@@ -242,7 +258,8 @@ endfunction()
 # vigil_disable_third_party_warnings(target)
 #
 # Silences all warnings for a third-party target so it is compiled
-# independently from Vigil's warning policy.
+# independently from Vigil's warning policy. Pass the real target name
+# (e.g. "fmt"), not an alias such as "fmt::fmt".
 # ------------------------------------------------------------------------------
 
 function(vigil_disable_third_party_warnings target)
@@ -269,6 +286,7 @@ endfunction()
 #
 # Enables per-target dead-code stripping for the Release configuration.
 # Each toolchain uses its own mechanism:
+#
 #   - GCC/Clang (Linux):  -ffunction-sections/-fdata-sections + --gc-sections
 #   - AppleClang (macOS): -dead_strip
 #   - MSVC (Windows):     /Gy + /OPT:REF
