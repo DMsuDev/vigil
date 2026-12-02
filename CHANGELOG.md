@@ -139,6 +139,10 @@ The format is based on [Conventional Commits](https://www.conventionalcommits.or
   - Simplify fmt and spdlog configuration.
   - Propagate pkg-config requirements to the parent scope.
 
+### 🛠️ Build System
+
+- Add shared build presets and update development guidelines ([f2be783](https://github.com/DMsuDev/Vigil/commit/f2be783dc643c3d581384545b121d239dfdf24ac))
+
 ### 📚 Documentation
 
 - Reorganize user guide and update docs for v0.9.0 API ([53d66d6](https://github.com/DMsuDev/Vigil/commit/53d66d67b00d29e35a4dae100b91db5d3d0f856d))
@@ -157,6 +161,13 @@ The format is based on [Conventional Commits](https://www.conventionalcommits.or
 
   - Restrict macOS builds to C++17 on ARM64.
   - Drop Win32 builds and retain Windows x64 coverage.
+
+- Decouple unit tests from internal headers and spdlog ([c2597ef](https://github.com/DMsuDev/Vigil/commit/c2597efb3a9661061af06e798e19eabaaf2ae1a6))
+
+  Migrate the unit test suite to pure black-box testing against the public API after shared-library builds failed to link due to hidden internal symbols (vigil::detail::LoggerImpl).
+
+  - Remove spdlog::spdlog link dependency and private src/ include path from tests/unit/CMakeLists.txt.
+  - Replace the white-box TestSinkMt helper with a hook-based MessageRecorder and file output assertions via ReadFile().
 
 ## [0.8.2] - 2026-11-13
 
