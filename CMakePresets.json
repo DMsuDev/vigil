@@ -164,6 +164,16 @@
       ]
     },
     {
+      "name": "windows-vs-dev-shared",
+      "displayName": "Windows - VS - Dev Shared",
+      "inherits": [
+        "cfg-dev",
+        "link-shared",
+        "plat-windows-vs",
+        "base"
+      ]
+    },
+    {
       "name": "windows-vs-ci",
       "displayName": "Windows - VS - CI (Warnings as Errors)",
       "inherits": [
@@ -220,6 +230,16 @@
       "inherits": [
         "cfg-dev",
         "link-static",
+        "plat-windows-ninja",
+        "base"
+      ]
+    },
+    {
+      "name": "windows-ninja-dev-shared",
+      "displayName": "Windows - Ninja - Dev Shared",
+      "inherits": [
+        "cfg-dev",
+        "link-shared",
         "plat-windows-ninja",
         "base"
       ]
@@ -289,6 +309,16 @@
       ]
     },
     {
+      "name": "linux-dev-shared",
+      "displayName": "Linux - Ninja - Dev Shared",
+      "inherits": [
+        "cfg-dev",
+        "link-shared",
+        "plat-linux",
+        "base"
+      ]
+    },
+    {
       "name": "linux-ci",
       "displayName": "Linux - Ninja - CI (Clang-Tidy, Warnings as Errors)",
       "cacheVariables": {
@@ -348,6 +378,16 @@
       "inherits": [
         "cfg-dev",
         "link-static",
+        "plat-macos",
+        "base"
+      ]
+    },
+    {
+      "name": "macos-dev-shared",
+      "displayName": "macOS - Ninja - Dev Shared",
+      "inherits": [
+        "cfg-dev",
+        "link-shared",
         "plat-macos",
         "base"
       ]
@@ -420,6 +460,8 @@
     },
     { "name": "windows-vs-dev-debug",                  "configurePreset": "windows-vs-dev",                "inherits": "build-debug" },
     { "name": "windows-vs-dev-release",                "configurePreset": "windows-vs-dev",                "inherits": "build-release" },
+    { "name": "windows-vs-dev-shared-debug",           "configurePreset": "windows-vs-dev-shared",         "inherits": "build-debug" },
+    { "name": "windows-vs-dev-shared-release",         "configurePreset": "windows-vs-dev-shared",         "inherits": "build-release" },
     { "name": "windows-vs-ci-debug",                   "configurePreset": "windows-vs-ci",                 "inherits": "build-debug" },
     { "name": "windows-vs-ci-release",                 "configurePreset": "windows-vs-ci",                 "inherits": "build-release" },
     { "name": "windows-vs-package-static",             "configurePreset": "windows-vs-package-static",     "configuration": "Release" },
@@ -430,6 +472,8 @@
     { "name": "windows-vs-consumer-source-release",    "configurePreset": "windows-vs-consumer-source",    "inherits": "build-release" },
     { "name": "windows-ninja-dev-debug",               "configurePreset": "windows-ninja-dev",             "inherits": "build-debug" },
     { "name": "windows-ninja-dev-release",             "configurePreset": "windows-ninja-dev",             "inherits": "build-release" },
+    { "name": "windows-ninja-dev-shared-debug",        "configurePreset": "windows-ninja-dev-shared",      "inherits": "build-debug" },
+    { "name": "windows-ninja-dev-shared-release",      "configurePreset": "windows-ninja-dev-shared",      "inherits": "build-release" },
     { "name": "windows-ninja-ci-debug",                "configurePreset": "windows-ninja-ci",              "inherits": "build-debug" },
     { "name": "windows-ninja-ci-release",              "configurePreset": "windows-ninja-ci",              "inherits": "build-release" },
     { "name": "windows-ninja-package-static",          "configurePreset": "windows-ninja-package-static",  "configuration": "Release" },
@@ -440,6 +484,8 @@
     { "name": "windows-ninja-consumer-source-release", "configurePreset": "windows-ninja-consumer-source", "inherits": "build-release" },
     { "name": "linux-dev-debug",                       "configurePreset": "linux-dev",                     "inherits": "build-debug" },
     { "name": "linux-dev-release",                     "configurePreset": "linux-dev",                     "inherits": "build-release" },
+    { "name": "linux-dev-shared-debug",                "configurePreset": "linux-dev-shared",              "inherits": "build-debug" },
+    { "name": "linux-dev-shared-release",              "configurePreset": "linux-dev-shared",              "inherits": "build-release" },
     { "name": "linux-ci-debug",                        "configurePreset": "linux-ci",                      "inherits": "build-debug" },
     { "name": "linux-ci-release",                      "configurePreset": "linux-ci",                      "inherits": "build-release" },
     { "name": "linux-package-static",                  "configurePreset": "linux-package-static",          "configuration": "Release" },
@@ -450,6 +496,8 @@
     { "name": "linux-consumer-source-release",         "configurePreset": "linux-consumer-source",         "inherits": "build-release" },
     { "name": "macos-dev-debug",                       "configurePreset": "macos-dev",                     "inherits": "build-debug" },
     { "name": "macos-dev-release",                     "configurePreset": "macos-dev",                     "inherits": "build-release" },
+    { "name": "macos-dev-shared-debug",                "configurePreset": "macos-dev-shared",              "inherits": "build-debug" },
+    { "name": "macos-dev-shared-release",              "configurePreset": "macos-dev-shared",              "inherits": "build-release" },
     { "name": "macos-ci-debug",                        "configurePreset": "macos-ci",                      "inherits": "build-debug" },
     { "name": "macos-ci-release",                      "configurePreset": "macos-ci",                      "inherits": "build-release" },
     { "name": "macos-package-static",                  "configurePreset": "macos-package-static",          "configuration": "Release" },
@@ -518,6 +566,8 @@
     },
     { "name": "windows-vs-dev-debug",                  "configurePreset": "windows-vs-dev",                "inherits": [ "test-base", "test-debug" ] },
     { "name": "windows-vs-dev-release",                "configurePreset": "windows-vs-dev",                "inherits": [ "test-base", "test-release" ] },
+    { "name": "windows-vs-dev-shared-debug",           "configurePreset": "windows-vs-dev-shared",         "inherits": [ "test-base", "test-debug" ] },
+    { "name": "windows-vs-dev-shared-release",         "configurePreset": "windows-vs-dev-shared",         "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-vs-ci-debug",                   "configurePreset": "windows-vs-ci",                 "inherits": [ "test-base", "test-debug" ] },
     { "name": "windows-vs-ci-release",                 "configurePreset": "windows-vs-ci",                 "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-vs-consumer-full-debug",        "configurePreset": "windows-vs-consumer-full",      "inherits": [ "test-consumer-full", "test-debug" ] },
@@ -526,6 +576,8 @@
     { "name": "windows-vs-consumer-source-release",    "configurePreset": "windows-vs-consumer-source",    "inherits": [ "test-consumer-source", "test-release" ] },
     { "name": "windows-ninja-dev-debug",               "configurePreset": "windows-ninja-dev",             "inherits": [ "test-base", "test-debug" ] },
     { "name": "windows-ninja-dev-release",             "configurePreset": "windows-ninja-dev",             "inherits": [ "test-base", "test-release" ] },
+    { "name": "windows-ninja-dev-shared-debug",        "configurePreset": "windows-ninja-dev-shared",      "inherits": [ "test-base", "test-debug" ] },
+    { "name": "windows-ninja-dev-shared-release",      "configurePreset": "windows-ninja-dev-shared",      "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-ninja-ci-debug",                "configurePreset": "windows-ninja-ci",              "inherits": [ "test-base", "test-debug" ] },
     { "name": "windows-ninja-ci-release",              "configurePreset": "windows-ninja-ci",              "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-ninja-consumer-full-debug",     "configurePreset": "windows-ninja-consumer-full",   "inherits": [ "test-consumer-full", "test-debug" ] },
@@ -534,6 +586,8 @@
     { "name": "windows-ninja-consumer-source-release", "configurePreset": "windows-ninja-consumer-source", "inherits": [ "test-consumer-source", "test-release" ] },
     { "name": "linux-dev-debug",                       "configurePreset": "linux-dev",                     "inherits": [ "test-base", "test-debug" ] },
     { "name": "linux-dev-release",                     "configurePreset": "linux-dev",                     "inherits": [ "test-base", "test-release" ] },
+    { "name": "linux-dev-shared-debug",                "configurePreset": "linux-dev-shared",              "inherits": [ "test-base", "test-debug" ] },
+    { "name": "linux-dev-shared-release",              "configurePreset": "linux-dev-shared",              "inherits": [ "test-base", "test-release" ] },
     { "name": "linux-ci-debug",                        "configurePreset": "linux-ci",                      "inherits": [ "test-base", "test-debug" ] },
     { "name": "linux-ci-release",                      "configurePreset": "linux-ci",                      "inherits": [ "test-base", "test-release" ] },
     { "name": "linux-consumer-full-debug",             "configurePreset": "linux-consumer-full",           "inherits": [ "test-consumer-full", "test-debug" ] },
@@ -542,6 +596,8 @@
     { "name": "linux-consumer-source-release",         "configurePreset": "linux-consumer-source",         "inherits": [ "test-consumer-source", "test-release" ] },
     { "name": "macos-dev-debug",                       "configurePreset": "macos-dev",                     "inherits": [ "test-base", "test-debug" ] },
     { "name": "macos-dev-release",                     "configurePreset": "macos-dev",                     "inherits": [ "test-base", "test-release" ] },
+    { "name": "macos-dev-shared-debug",                "configurePreset": "macos-dev-shared",              "inherits": [ "test-base", "test-debug" ] },
+    { "name": "macos-dev-shared-release",              "configurePreset": "macos-dev-shared",              "inherits": [ "test-base", "test-release" ] },
     { "name": "macos-ci-debug",                        "configurePreset": "macos-ci",                      "inherits": [ "test-base", "test-debug" ] },
     { "name": "macos-ci-release",                      "configurePreset": "macos-ci",                      "inherits": [ "test-base", "test-release" ] },
     { "name": "macos-consumer-full-debug",             "configurePreset": "macos-consumer-full",           "inherits": [ "test-consumer-full", "test-debug" ] },

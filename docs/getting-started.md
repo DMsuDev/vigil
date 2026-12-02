@@ -152,6 +152,7 @@ Pass options during configuration using `-DOPTION=VALUE`. Options marked _"when 
 | Family            | Purpose                                                                                                          |
 | :---------------- | :--------------------------------------------------------------------------------------------------------------- |
 | `dev`             | Day-to-day development: unit tests, examples, assertions, and scoped logging enabled.                            |
+| `dev-shared`      | Same as `dev`, building Vigil as a shared library.                                                               |
 | `ci`              | Same as `dev`, with warnings as errors (plus `clang-tidy` on Ninja presets).                                     |
 | `package-static`  | Install configuration with system `fmt`, static library, and no tests or examples.                               |
 | `package-shared`  | Install configuration with system `fmt`, shared library, and no tests or examples.                               |

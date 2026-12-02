@@ -45,7 +45,7 @@ ctest --test-dir build --output-on-failure
 
 ### Build Checks for Contributors
 
-- Verify both **static** and **shared** (`-DBUILD_SHARED_LIBS=ON`) builds whenever you modify public symbols or `VIGIL_API` exports.
+- Verify both **static** (`*-dev`) and **shared** (`*-dev-shared`) builds and unit tests whenever you modify public symbols or `VIGIL_API` exports.
 - Test under both **C++17** (`-DCMAKE_CXX_STANDARD=17`) and **C++20** when changing macros or public headers, as `assert.h` has distinct implementations per standard.
 
 ## Testing
