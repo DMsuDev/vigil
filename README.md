@@ -10,18 +10,17 @@
     Structured Logging • Assertions • Crash Handling
   </p>
 
-[![License MIT](https://shields.io)](https://github.com)
-![Version](https://shields.io)
-[![Linux Build](https://github.com)](https://github.com)
-[![Windows Build](https://github.com)](https://github.com)
-[![macOS Build](https://github.com)](https://github.com)
-[![Integration Build](https://github.com)](https://github.com)
-
+[![License MIT](https://img.shields.io/github/license/DMsuDev/vigil?style=flat&logo=open-source-initiative&logoColor=white)](https://github.com/DMsuDev/vigil/blob/main/LICENSE)
+![Version](https://img.shields.io/github/v/release/DMsuDev/vigil?style=flat&label=Version&color=purple)
+[![Linux Build](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml)
+[![Windows Build](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml)
+[![macOS Build](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml)
+[![Integration Build](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml)
 </div>
 
 ## Overview
 
-**Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com). Overall, the library serves as a shared set of utilities for my own projects.
+**Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com/gabime/spdlog). Overall, the library serves as a shared set of utilities for my own projects.
 
 Vigil supports **C++17 and later** on **Linux**, **Windows**, and **macOS**.
 
@@ -43,7 +42,7 @@ include(FetchContent)
 
 FetchContent_Declare(
   vigil
-  GIT_REPOSITORY https://github.com
+  GIT_REPOSITORY https://github.com/DMsuDev/vigil.git
   GIT_TAG        <version> # Replace <version> with the desired release tag or commit hash
   GIT_SHALLOW    TRUE
 )
@@ -96,7 +95,7 @@ int main()
 
 ## Examples
 
-Fully worked examples covering the library's features are available under [`examples/`](https://github.com):
+Fully worked examples covering the library's features are available under [`examples/`](examples/):
 
 | Example        | Source                                                                    | Covers                                               |
 | :------------- | :------------------------------------------------------------------------ | :--------------------------------------------------- |
@@ -112,7 +111,7 @@ Fully worked examples covering the library's features are available under [`exam
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com) before submitting changes.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
 
 ## License
 
