@@ -105,7 +105,7 @@ TEST(AssertTest, DisabledAssertionsAreNoOpsAndVerifyDoesNotTerminate)
 #if defined(VIGIL_ENABLE_ASSERTS)
 
 // The child process runs with LogSystem down, so the report goes to stderr
-// and no spdlog background thread survives the fork.
+// and no background logging thread survives the fork.
 #define EXPECT_ASSERT_DEATH(regex, ...) \
     EXPECT_DEATH({ ::vigil::LogSystem::Shutdown(); __VA_ARGS__; }, regex)
 

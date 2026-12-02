@@ -26,7 +26,9 @@
 #include <vector>
 
 using namespace vigil;
-using vigil::test::AttachTestSink;
+using vigil::test::InLogDir;
+using vigil::test::NamedConfig;
+using vigil::test::ReadFile;
 using vigil::test::ScopedRegistry;
 
 namespace {
@@ -310,20 +312,29 @@ TEST(HooksTest, AFlushInsideOnFlushStillFlushesButDoesNotRecurse)
 {
     ScopedRegistry registry;
 
-    auto& named = LogSystem::Create("Network");
-    auto  sink  = AttachTestSink(named);
+    auto& named = LogSystem::Create(NamedConfig("Network").File("nested_flush.log"));
 
     std::size_t count = 0;
+    bool firstFlushed = false;
+    bool secondFlushed = false;
+    const auto contains = [](const char* text) {
+        return ReadFile(InLogDir("nested_flush.log")).find(text) != std::string::npos;
+    };
     LogSystem::SetOnFlush([&](const FlushEvent&) {
         ++count;
+        named.Info("first nested flush");
         LogSystem::Flush("Network");
+        firstFlushed = contains("first nested flush");
+        named.Info("second nested flush");
         LogSystem::FlushAll();
+        secondFlushed = contains("second nested flush");
     });
 
     LogSystem::Flush("Network");
 
     EXPECT_EQ(count, 1u);
-    EXPECT_EQ(sink->flush_counter(), 3u); // outer + the two nested flushes, silent
+    EXPECT_TRUE(firstFlushed);
+    EXPECT_TRUE(secondFlushed);
 }
 
 TEST(HooksTest, AShutdownInsideOnShutdownIsIgnored)
@@ -463,7 +474,7 @@ TEST(HooksTest, SilentAndNotifiedLevelChangesCanRunConcurrently)
     std::atomic<int>  messageCount{0};
     std::atomic<int>  changeCount{0};
 
-    // The hook changes a level while the sink lock is held: applied silently.
+    // A level change made from inside OnMessage is applied silently.
     LogSystem::SetOnMessage([&](const LogMessageEvent&) {
         target.SetLevel(LogLevel::Error);
         ++messageCount;

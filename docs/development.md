@@ -66,6 +66,7 @@ ctest --test-dir build -L install
 
 ### Testing Guidelines
 
+- Test observable behavior through the public API, callbacks, and output files rather than implementation details or private sinks.
 - Unit tests that initialize `LogSystem` must isolate state via `vigil::test::ScopedRegistry` (or call `LogSystem::Shutdown()` before exiting) so tests remain independent.
 - Crash test cases expect non-zero exit codes (`WILL_FAIL`); add new crash triggers in `tests/crash/` and register them in `tests/crash/CMakeLists.txt`.
 - To run crash and consumer suites locally, use the `*-consumer-full` or `*-consumer-source` presets (e.g., `ctest --preset linux-consumer-full-release`). If configuring manually with a multi-config generator, pass `-C Debug` or `-C Release` to `ctest`.

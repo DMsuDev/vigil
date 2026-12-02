@@ -62,7 +62,6 @@ add_executable(vigil_tests ${VIGIL_GTEST_SOURCES})
 target_link_libraries(vigil_tests
   PRIVATE
     vigil::vigil
-    spdlog::spdlog
     GTest::gtest
     GTest::gtest_main
 )
@@ -70,7 +69,6 @@ target_link_libraries(vigil_tests
 target_include_directories(vigil_tests
   PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${PROJECT_SOURCE_DIR}/src"
 )
 
 # ------------------------------------------------------------------------------

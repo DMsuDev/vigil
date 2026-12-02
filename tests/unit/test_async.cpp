@@ -20,23 +20,19 @@
 #include <string>
 
 using namespace vigil;
-using vigil::test::AttachTestSink;
+using vigil::test::InLogDir;
+using vigil::test::MessageRecorder;
 using vigil::test::NamedConfig;
+using vigil::test::ReadFile;
 using vigil::test::ScopedRegistry;
 using vigil::test::TestConfig;
-using vigil::test::TestSinkMt;
 
 // Drain guarantee: every burst is logged *inside* a ScopedRegistry scope.
-// Leaving the scope calls Shutdown(), which tears down spdlog's thread pool and
-// blocks until everything queued has been processed. So after the scope closes,
-// every message has reached its sink.
+// Leaving the scope calls Shutdown() and waits for queued messages to be processed.
 
 namespace {
 
 constexpr std::size_t kMessages = 100;
-static_assert(kMessages <= TestSinkMt::kMaxLines, "the sink must keep every line");
-
-using SinkPtr = std::shared_ptr<TestSinkMt>;
 
 void LogBurst(Logger& logger)
 {
@@ -45,18 +41,15 @@ void LogBurst(Logger& logger)
 }
 
 /// Every message arrived, complete and in the order it was sent.
-void ExpectDeliveredInOrder(const SinkPtr& sink)
+void ExpectDeliveredInOrder(const MessageRecorder& messages, const std::string& loggerName)
 {
-    EXPECT_EQ(sink->msg_counter(), kMessages);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), kMessages);
 
-    const auto lines = sink->lines();
-    ASSERT_EQ(lines.size(), kMessages);
-
-    for (std::size_t i = 0; i < lines.size(); ++i)
+    for (std::size_t i = 0; i < events.size(); ++i)
     {
-        const auto pos = lines[i].find("message #");
-        ASSERT_NE(pos, std::string::npos) << "line " << i;
-        EXPECT_EQ(lines[i].substr(pos), "message #" + std::to_string(i));
+        EXPECT_EQ(events[i].LoggerName, loggerName);
+        EXPECT_EQ(events[i].Message, "message #" + std::to_string(i));
     }
 }
 
@@ -64,30 +57,30 @@ void ExpectDeliveredInOrder(const SinkPtr& sink)
 
 TEST(AsyncTest, EveryMessageIsDeliveredInOrderAfterShutdown)
 {
-    SinkPtr sink;
+    std::unique_ptr<MessageRecorder> messages;
 
     {   // Async main logger.
         ScopedRegistry registry(TestConfig("async_main").Async());
-        sink = AttachTestSink(LogSystem::Main());
+        messages = std::make_unique<MessageRecorder>();
         LogBurst(LogSystem::Main());
     }
-    ExpectDeliveredInOrder(sink);
+    ExpectDeliveredInOrder(*messages, "async_main");
 
     {   // Named loggers inherit the async setting of the system.
         ScopedRegistry registry(TestConfig("async_inherit").Async());
         auto& named = LogSystem::Create("inheriting");
-        sink = AttachTestSink(named);
+        messages = std::make_unique<MessageRecorder>();
         LogBurst(named);
     }
-    ExpectDeliveredInOrder(sink);
+    ExpectDeliveredInOrder(*messages, "inheriting");
 
     {   // Async named logger on top of a synchronous main logger.
         ScopedRegistry registry(TestConfig("async_override"));
         auto& named = LogSystem::Create(NamedConfig("worker").Async());
-        sink = AttachTestSink(named);
+        messages = std::make_unique<MessageRecorder>();
         LogBurst(named);
     }
-    ExpectDeliveredInOrder(sink);
+    ExpectDeliveredInOrder(*messages, "worker");
 }
 
 TEST(AsyncTest, SynchronousLoggerInsideAnAsyncSystemDeliversImmediately)
@@ -95,27 +88,26 @@ TEST(AsyncTest, SynchronousLoggerInsideAnAsyncSystemDeliversImmediately)
     ScopedRegistry registry(TestConfig("async_optout").Async());
 
     auto& named = LogSystem::Create(NamedConfig("sync_worker").Async(false));
-    auto  sink  = AttachTestSink(named);
+    MessageRecorder messages;
 
     LogBurst(named);
 
     // No Shutdown() needed: a synchronous logger has no queue.
-    EXPECT_EQ(sink->msg_counter(), kMessages);
+    ExpectDeliveredInOrder(messages, "sync_worker");
 }
 
-TEST(AsyncTest, SinksAreIsolatedBetweenLoggers)
+TEST(AsyncTest, DedicatedFilesAreIsolatedBetweenLoggers)
 {
-    SinkPtr observerSink;
-
     {
         ScopedRegistry registry(TestConfig("async_isolation").Async());
 
-        auto& observer = LogSystem::Create(NamedConfig("observer").Async(false));
-        observerSink   = AttachTestSink(observer);
-
+        auto& observer = LogSystem::Create(
+            NamedConfig("observer").Async(false).File("async_observer.log"));
+        observer.Info("observer message");
         LogBurst(LogSystem::Main());
     }
 
-    EXPECT_EQ(observerSink->msg_counter(), 0u)
-        << "Messages from the main logger leaked into an unrelated logger's sink";
+    const std::string contents = ReadFile(InLogDir("async_observer.log"));
+    EXPECT_NE(contents.find("observer message"), std::string::npos);
+    EXPECT_EQ(contents.find("message #"), std::string::npos);
 }

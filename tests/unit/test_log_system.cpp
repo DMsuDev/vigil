@@ -15,15 +15,18 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace vigil;
-using vigil::test::AttachTestSink;
 using vigil::test::InLogDir;
+using vigil::test::MessageRecorder;
 using vigil::test::NamedConfig;
+using vigil::test::ReadFile;
 using vigil::test::ScopedRegistry;
 using vigil::test::TestConfig;
 
@@ -48,9 +51,6 @@ void LogAllSeverities(Logger& logger)
 }
 
 } // namespace
-
-/// Checks the level of the last message that reached @p sink (spdlog names: err, not error).
-#define EXPECT_LAST_LEVEL(sink, lvl) EXPECT_EQ((sink)->last_level(), spdlog::level::lvl)
 
 // =============================================================================
 // Initialization / Shutdown
@@ -192,7 +192,7 @@ TEST(LogSystemTest, NamedLoggerErrorHandling)
 }
 
 // =============================================================================
-// File sinks
+// Log files
 // =============================================================================
 
 TEST(LogFileTest, NamedLoggerSharesOrOwnsItsFile)
@@ -200,13 +200,27 @@ TEST(LogFileTest, NamedLoggerSharesOrOwnsItsFile)
     ScopedRegistry registry;
 
     auto& shared = LogSystem::Create("shared");
-    EXPECT_EQ(shared.Impl().FileSink(), LogSystem::Main().Impl().FileSink());
-
+    auto& configuredShared = LogSystem::Create(NamedConfig("configured_shared"));
     auto& own = LogSystem::Create(NamedConfig("own").File("own.log"));
-    EXPECT_NE(own.Impl().FileSink(), LogSystem::Main().Impl().FileSink());
 
-    own.Info("creates the dedicated file");
-    EXPECT_TRUE(fs::exists(InLogDir("own.log")));
+    LogSystem::Main().Info("main message");
+    shared.Info("simple shared message");
+    configuredShared.Info("configured shared message");
+    own.Info("dedicated message");
+    LogSystem::FlushAll();
+
+    const std::string mainOutput = ReadFile(registry.LogPath());
+    const std::string ownOutput  = ReadFile(InLogDir("own.log"));
+
+    EXPECT_NE(mainOutput.find("main message"), std::string::npos);
+    EXPECT_NE(mainOutput.find("simple shared message"), std::string::npos);
+    EXPECT_NE(mainOutput.find("configured shared message"), std::string::npos);
+    EXPECT_EQ(mainOutput.find("dedicated message"), std::string::npos);
+
+    EXPECT_NE(ownOutput.find("dedicated message"), std::string::npos);
+    EXPECT_EQ(ownOutput.find("main message"), std::string::npos);
+    EXPECT_EQ(ownOutput.find("simple shared message"), std::string::npos);
+    EXPECT_EQ(ownOutput.find("configured shared message"), std::string::npos);
 }
 
 TEST(LogFileTest, RelativePathsUseLogDirAndAbsolutePathsDoNot)
@@ -265,7 +279,7 @@ TEST(LoggerTest, SeverityThresholdFiltersLowerLevels)
 {
     ScopedRegistry registry;
     auto& logger = LogSystem::Main();
-    auto  sink   = AttachTestSink(logger);
+    MessageRecorder messages;
 
     std::size_t delivered = 0;
     for (std::size_t i = 0; i < std::size(kAllLevels); ++i)
@@ -276,7 +290,7 @@ TEST(LoggerTest, SeverityThresholdFiltersLowerLevels)
         LogAllSeverities(logger);
         delivered += 6 - i; // Trace keeps 6, Critical keeps 1, Off keeps 0
 
-        EXPECT_EQ(sink->msg_counter(), delivered) << "threshold " << ToString(kAllLevels[i]);
+        EXPECT_EQ(messages.Count(), delivered) << "threshold " << ToString(kAllLevels[i]);
     }
 }
 
@@ -284,13 +298,15 @@ TEST(LoggerTest, LevelChangesApplyOnlyToLaterMessages)
 {
     ScopedRegistry registry;
     auto& logger = LogSystem::Main();
-    auto  sink   = AttachTestSink(logger);
+    MessageRecorder messages;
 
     logger.Info("before the change");
     logger.SetLevel(LogLevel::Error);
     logger.Info("after the change");
 
-    EXPECT_EQ(sink->msg_counter(), 1u);
+    const auto received = messages.Messages();
+    ASSERT_EQ(received.size(), 1u);
+    EXPECT_EQ(received[0].Message, "before the change");
 }
 
 TEST(LogSystemTest, GlobalAndPerLoggerLevels)
@@ -320,58 +336,51 @@ TEST(LogSystemTest, GlobalAndPerLoggerLevels)
 TEST(LoggerTest, MessagesAreFormattedOnlyWhenArgumentsAreGiven)
 {
     ScopedRegistry registry;
-    auto sink = AttachTestSink(LogSystem::Main());
+    MessageRecorder messages;
 
     LogSystem::Main().Info("value is {}", 42);
     LogSystem::Main().Warn("name={} id={}", "Alice", 7);
     LogSystem::Main().Info("literal {}"); // no arguments: logged verbatim
 
-    const auto lines = sink->lines();
-    ASSERT_EQ(lines.size(), 3u);
-    // Only the message is checked; timestamp, level and name are spdlog's job.
-    EXPECT_NE(lines[0].find("value is 42"),     std::string::npos);
-    EXPECT_NE(lines[1].find("name=Alice id=7"), std::string::npos);
-    EXPECT_NE(lines[2].find("literal {}"),      std::string::npos);
+    const auto received = messages.Messages();
+    ASSERT_EQ(received.size(), 3u);
+    EXPECT_EQ(received[0].Message, "value is 42");
+    EXPECT_EQ(received[1].Message, "name=Alice id=7");
+    EXPECT_EQ(received[2].Message, "literal {}");
 }
 
 TEST(LoggerTest, FlushBehavior)
 {
     ScopedRegistry registry;
     auto& logger = LogSystem::Main();
-    auto  sinkA  = AttachTestSink(logger);
-    auto  sinkB  = AttachTestSink(logger);
-
-    // Flush() reaches every attached sink.
+    logger.Info("explicit flush");
     logger.Flush();
-    logger.Flush();
-    EXPECT_EQ(sinkA->flush_counter(), 2u);
-    EXPECT_EQ(sinkB->flush_counter(), 2u);
+    EXPECT_NE(ReadFile(registry.LogPath()).find("explicit flush"), std::string::npos);
 
-    // Warn and above flush automatically; lower levels do not.
-    logger.Info("no automatic flush");
-    EXPECT_EQ(sinkA->flush_counter(), 2u);
-    logger.Warn("automatic flush");
-    EXPECT_EQ(sinkA->flush_counter(), 3u);
+    logger.Warn("automatic flush"); // Warn and above are flushed without asking
+    EXPECT_NE(ReadFile(registry.LogPath()).find("automatic flush"), std::string::npos);
 }
 
 TEST(LogSystemTest, SystemFlushTargetsTheRightLoggers)
 {
     ScopedRegistry registry;
 
-    auto& named    = LogSystem::Create("named");
-    auto  mainSink  = AttachTestSink(LogSystem::Main());
-    auto  namedSink = AttachTestSink(named);
+    LogSystem::Create("named");
+    std::vector<std::string> flushed;
+    LogSystem::SetOnFlush([&](const FlushEvent& event) {
+        flushed.emplace_back(event.LoggerName);
+    });
 
     LogSystem::Flush("named");
-    EXPECT_EQ(namedSink->flush_counter(), 1u);
-    EXPECT_EQ(mainSink->flush_counter(),  0u);
+    ASSERT_EQ(flushed.size(), 1u);
+    EXPECT_EQ(flushed[0], "named");
 
     EXPECT_NO_THROW(LogSystem::Flush("never_existed"));
-    EXPECT_EQ(mainSink->flush_counter(), 0u);
+    EXPECT_EQ(flushed.size(), 1u);
 
     LogSystem::FlushAll();
-    EXPECT_EQ(mainSink->flush_counter(),  1u);
-    EXPECT_EQ(namedSink->flush_counter(), 2u);
+    EXPECT_EQ(std::count(flushed.begin(), flushed.end(), "Main"), 1);
+    EXPECT_EQ(std::count(flushed.begin(), flushed.end(), "named"), 2);
 }
 
 // =============================================================================
@@ -381,43 +390,48 @@ TEST(LogSystemTest, SystemFlushTargetsTheRightLoggers)
 TEST(LoggingMacroTest, MainMacrosForwardTheCorrectLevel)
 {
     ScopedRegistry registry;
-    auto sink = AttachTestSink(LogSystem::Main());
+    MessageRecorder messages;
 
-    VIGIL_LOG_TRACE("t");    EXPECT_LAST_LEVEL(sink, trace);
-    VIGIL_LOG_DEBUG("d");    EXPECT_LAST_LEVEL(sink, debug);
-    VIGIL_LOG_INFO("i");     EXPECT_LAST_LEVEL(sink, info);
-    VIGIL_LOG_WARN("w");     EXPECT_LAST_LEVEL(sink, warn);
-    VIGIL_LOG_ERROR("e");    EXPECT_LAST_LEVEL(sink, err);
-    VIGIL_LOG_CRITICAL("c"); EXPECT_LAST_LEVEL(sink, critical);
+    VIGIL_LOG_TRACE("t");
+    VIGIL_LOG_DEBUG("d");
+    VIGIL_LOG_INFO("i");
+    VIGIL_LOG_WARN("w");
+    VIGIL_LOG_ERROR("e");
+    VIGIL_LOG_CRITICAL("c");
 
-    EXPECT_EQ(sink->msg_counter(), 6u);
+    const auto received = messages.Messages();
+    ASSERT_EQ(received.size(), 6u);
+    for (std::size_t i = 0; i < received.size(); ++i)
+        EXPECT_EQ(received[i].Level, kAllLevels[i]);
 }
 
 TEST(LoggingMacroTest, FreeFunctionsLogThroughTheMainLogger)
 {
     ScopedRegistry registry;
-    auto sink = AttachTestSink(LogSystem::Main());
+    MessageRecorder messages;
 
-    vigil::Trace("t");    EXPECT_LAST_LEVEL(sink, trace);
-    vigil::Debug("d");    EXPECT_LAST_LEVEL(sink, debug);
-    vigil::Info("i");     EXPECT_LAST_LEVEL(sink, info);
-    vigil::Warn("w");     EXPECT_LAST_LEVEL(sink, warn);
-    vigil::Error("e");    EXPECT_LAST_LEVEL(sink, err);
-    vigil::Critical("c"); EXPECT_LAST_LEVEL(sink, critical);
+    vigil::Trace("t");
+    vigil::Debug("d");
+    vigil::Info("i");
+    vigil::Warn("w");
+    vigil::Error("e");
+    vigil::Critical("c");
 
     vigil::Log(LogLevel::Warn, "runtime level");
-    EXPECT_LAST_LEVEL(sink, warn);
     vigil::Info("x={} y={} z={}", 1, 2.5f, "hello");
 
-    const auto lines = sink->lines();
-    ASSERT_EQ(lines.size(), 8u);
-    EXPECT_NE(lines.back().find("x=1 y=2.5 z=hello"), std::string::npos);
+    const auto received = messages.Messages();
+    ASSERT_EQ(received.size(), 8u);
+    for (std::size_t i = 0; i < 6; ++i)
+        EXPECT_EQ(received[i].Level, kAllLevels[i]);
+    EXPECT_EQ(received[6].Level, LogLevel::Warn);
+    EXPECT_EQ(received[7].Message, "x=1 y=2.5 z=hello");
 }
 
 TEST(LoggingMacroTest, MacrosRespectTheRuntimeLevel)
 {
     ScopedRegistry registry;
-    auto sink = AttachTestSink(LogSystem::Main());
+    MessageRecorder messages;
 
     LogSystem::Main().SetLevel(LogLevel::Error);
 
@@ -428,32 +442,38 @@ TEST(LoggingMacroTest, MacrosRespectTheRuntimeLevel)
     VIGIL_LOG_ERROR("kept");
     VIGIL_LOG_CRITICAL("kept");
 
-    EXPECT_EQ(sink->msg_counter(), 2u);
+    const auto received = messages.Messages();
+    ASSERT_EQ(received.size(), 2u);
+    EXPECT_EQ(received[0].Level, LogLevel::Error);
+    EXPECT_EQ(received[1].Level, LogLevel::Critical);
 }
 
 TEST(LoggingMacroTest, NamedMacroRoutesToTheNamedLogger)
 {
     ScopedRegistry registry;
 
-    auto& named     = LogSystem::Create("MacroNetwork");
-    auto  mainSink  = AttachTestSink(LogSystem::Main());
-    auto  namedSink = AttachTestSink(named);
+    auto& named = LogSystem::Create("MacroNetwork");
+    MessageRecorder messages;
 
     VIGIL_LOG_NAMED("MacroNetwork", LogLevel::Error, "connection failed: {}", 7);
 
-    EXPECT_EQ(namedSink->msg_counter(), 1u);
-    EXPECT_EQ(mainSink->msg_counter(),  0u);
-    EXPECT_NE(namedSink->lines()[0].find("connection failed: 7"), std::string::npos);
+    auto received = messages.Messages();
+    ASSERT_EQ(received.size(), 1u);
+    EXPECT_EQ(received[0].LoggerName, "MacroNetwork");
+    EXPECT_EQ(received[0].Message, "connection failed: 7");
 
     // The named logger's own level applies.
     named.SetLevel(LogLevel::Critical);
     VIGIL_LOG_NAMED("MacroNetwork", LogLevel::Error, "dropped");
-    EXPECT_EQ(namedSink->msg_counter(), 1u);
+    EXPECT_EQ(messages.Count(), 1u);
 
     // Unknown names are created on demand.
     ASSERT_EQ(LogSystem::Find("OnDemand"), nullptr);
     VIGIL_LOG_NAMED("OnDemand", LogLevel::Info, "creates the logger");
     EXPECT_NE(LogSystem::Find("OnDemand"), nullptr);
+    received = messages.Messages();
+    ASSERT_EQ(received.size(), 2u);
+    EXPECT_EQ(received[1].LoggerName, "OnDemand");
 }
 
 TEST(LoggingMacroTest, IsLevelActiveMatchesCompileTimeSeverityOrdering)

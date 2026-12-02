@@ -29,31 +29,31 @@ using namespace vigil;
 TEST(ScopedLoggerTest, EmitsEntryAndExitMessages)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     { ScopedLogger scope("BasicScope"); }
 
-    ASSERT_EQ(sink->msg_counter(), 2u);
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find(">>"),          std::string::npos);
-    EXPECT_NE(lines[0].find("BasicScope"),  std::string::npos);
-    EXPECT_NE(lines[1].find("<<"),          std::string::npos);
-    EXPECT_NE(lines[1].find("BasicScope"),  std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_NE(events[0].Message.find(">>"),          std::string::npos);
+    EXPECT_NE(events[0].Message.find("BasicScope"),  std::string::npos);
+    EXPECT_NE(events[1].Message.find("<<"),          std::string::npos);
+    EXPECT_NE(events[1].Message.find("BasicScope"),  std::string::npos);
 }
 
 TEST(ScopedLoggerTest, ExitMessageContainsElapsedTimeInMs)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     {
         ScopedLogger scope("TimedScope");
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 
-    const auto lines = sink->lines();
-    ASSERT_EQ(lines.size(), 2u);
-    EXPECT_NE(lines[1].find("ms"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_NE(events[1].Message.find("ms"), std::string::npos);
 }
 
 // =============================================================================
@@ -64,24 +64,24 @@ TEST(ScopedLoggerTest, ScopeBelowActiveLevelProducesNoMessages)
 {
     vigil::test::ScopedRegistry registry;
     auto& logger = LogSystem::Main();
-    auto  sink   = vigil::test::AttachTestSink(logger);
+    vigil::test::MessageRecorder messages;
 
     logger.SetLevel(LogLevel::Warn);
     { ScopedLogger scope("FilteredScope", LogLevel::Trace); } // Trace < Warn
 
-    EXPECT_EQ(sink->msg_counter(), 0u);
+    EXPECT_EQ(messages.Count(), 0u);
 }
 
 TEST(ScopedLoggerTest, ScopeAtActiveLevelProducesBothMessages)
 {
     vigil::test::ScopedRegistry registry;
     auto& logger = LogSystem::Main();
-    auto  sink   = vigil::test::AttachTestSink(logger);
+    vigil::test::MessageRecorder messages;
 
     logger.SetLevel(LogLevel::Warn);
     { ScopedLogger scope("VisibleScope", LogLevel::Warn); } // Warn >= Warn
 
-    EXPECT_EQ(sink->msg_counter(), 2u);
+    EXPECT_EQ(messages.Count(), 2u);
 }
 
 // =============================================================================
@@ -91,7 +91,7 @@ TEST(ScopedLoggerTest, ScopeAtActiveLevelProducesBothMessages)
 TEST(ScopedLoggerTest, NestedScopesProduceMessagesInCorrectOrder)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     {
         ScopedLogger outer("OuterScope");
@@ -99,12 +99,12 @@ TEST(ScopedLoggerTest, NestedScopesProduceMessagesInCorrectOrder)
     }
 
     // Expected order: outer>>, inner>>, inner<<, outer<<
-    ASSERT_EQ(sink->msg_counter(), 4u);
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find(">> OuterScope"), std::string::npos);
-    EXPECT_NE(lines[1].find(">> InnerScope"), std::string::npos);
-    EXPECT_NE(lines[2].find("<< InnerScope"), std::string::npos);
-    EXPECT_NE(lines[3].find("<< OuterScope"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 4u);
+    EXPECT_NE(events[0].Message.find(">> OuterScope"), std::string::npos);
+    EXPECT_NE(events[1].Message.find(">> InnerScope"), std::string::npos);
+    EXPECT_NE(events[2].Message.find("<< InnerScope"), std::string::npos);
+    EXPECT_NE(events[3].Message.find("<< OuterScope"), std::string::npos);
 }
 
 // =============================================================================
@@ -114,14 +114,14 @@ TEST(ScopedLoggerTest, NestedScopesProduceMessagesInCorrectOrder)
 TEST(ScopedLoggerTest, VIGIL_SCOPED_LOGEmitsEntryAndExit)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     { VIGIL_SCOPED_LOG("MacroScope"); }
 
-    ASSERT_EQ(sink->msg_counter(), 2u);
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find(">> MacroScope"), std::string::npos);
-    EXPECT_NE(lines[1].find("<< MacroScope"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_NE(events[0].Message.find(">> MacroScope"), std::string::npos);
+    EXPECT_NE(events[1].Message.find("<< MacroScope"), std::string::npos);
 }
 
 static void HelperForFunctionMacroTest()
@@ -132,48 +132,50 @@ static void HelperForFunctionMacroTest()
 TEST(ScopedLoggerTest, VIGIL_SCOPED_LOG_FUNCTIONIncludesFunctionName)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     HelperForFunctionMacroTest();
 
-    ASSERT_EQ(sink->msg_counter(), 2u);
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find("HelperForFunctionMacroTest"), std::string::npos);
-    EXPECT_NE(lines[1].find("HelperForFunctionMacroTest"), std::string::npos);
-    EXPECT_NE(lines[0].find(">>"), std::string::npos);
-    EXPECT_NE(lines[1].find("<<"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_NE(events[0].Message.find("HelperForFunctionMacroTest"), std::string::npos);
+    EXPECT_NE(events[1].Message.find("HelperForFunctionMacroTest"), std::string::npos);
+    EXPECT_NE(events[0].Message.find(">>"), std::string::npos);
+    EXPECT_NE(events[1].Message.find("<<"), std::string::npos);
 }
 
 TEST(ScopedLoggerTest, VIGIL_SCOPED_LOG_LEVELUsesExplicitLevel)
 {
     vigil::test::ScopedRegistry registry;
     auto& logger = LogSystem::Main();
-    auto  sink   = vigil::test::AttachTestSink(logger);
+    vigil::test::MessageRecorder messages;
 
     logger.SetLevel(LogLevel::Warn);
 
     { VIGIL_SCOPED_LOG_LEVEL("Filtered",  LogLevel::Debug); } // Debug < Warn — dropped
     { VIGIL_SCOPED_LOG_LEVEL("Visible",   LogLevel::Warn);  } // Warn >= Warn — kept
 
-    ASSERT_EQ(sink->msg_counter(), 2u); // only the second scope's two messages
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find("Visible"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u); // only the second scope's two messages
+    EXPECT_NE(events[0].Message.find("Visible"), std::string::npos);
+    EXPECT_EQ(events[0].Level, LogLevel::Warn);
+    EXPECT_EQ(events[1].Level, LogLevel::Warn);
 }
 
 TEST(ScopedLoggerTest, VIGIL_SCOPE_BEGIN_ENDPairBehavesLikeTheObjectForm)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     {
         VIGIL_SCOPE_BEGIN_LEVEL("ManualScope", LogLevel::Info);
         VIGIL_SCOPE_END();
     }
 
-    ASSERT_EQ(sink->msg_counter(), 2u);
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find(">> ManualScope"), std::string::npos);
-    EXPECT_NE(lines[1].find("<< ManualScope"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_NE(events[0].Message.find(">> ManualScope"), std::string::npos);
+    EXPECT_NE(events[1].Message.find("<< ManualScope"), std::string::npos);
 }
 
 // =============================================================================
@@ -183,17 +185,17 @@ TEST(ScopedLoggerTest, VIGIL_SCOPE_BEGIN_ENDPairBehavesLikeTheObjectForm)
 TEST(ScopedLoggerTest, OwningStringConstructorPreservesName)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     {
         std::string name = "DynamicScope";
         ScopedLogger scope(std::move(name));
     }
 
-    ASSERT_EQ(sink->msg_counter(), 2u);
-    const auto lines = sink->lines();
-    EXPECT_NE(lines[0].find(">> DynamicScope"), std::string::npos);
-    EXPECT_NE(lines[1].find("<< DynamicScope"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_NE(events[0].Message.find(">> DynamicScope"), std::string::npos);
+    EXPECT_NE(events[1].Message.find("<< DynamicScope"), std::string::npos);
 }
 
 #else // !VIGIL_ENABLE_SCOPED_LOG

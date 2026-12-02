@@ -52,28 +52,28 @@ TEST(LogLimiterTest, LogOnceTracksEachKeyIndependently)
 TEST(LogLimiterTest, LogOnceWritesExactlyOneMessageRegardlessOfCallCount)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     const std::string key = "LogOnceWritesExactlyOneMessage";
     LogOncePolicy::LogOnce(key, LogLevel::Info, "first");
     LogOncePolicy::LogOnce(key, LogLevel::Info, "second");
     LogOncePolicy::LogOnce(key, LogLevel::Info, "third");
 
-    EXPECT_EQ(sink->msg_counter(), 1u);
+    EXPECT_EQ(messages.Count(), 1u);
 }
 
 TEST(LogLimiterTest, LogOnceMessageContentIsPreservedOnFirstWrite)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     const std::string key = "LogOnceMessageContentIsPreserved";
     LogOncePolicy::LogOnce(key, LogLevel::Info, "expected content");
     LogOncePolicy::LogOnce(key, LogLevel::Info, "must not appear");
 
-    const auto lines = sink->lines();
-    ASSERT_EQ(lines.size(), 1u);
-    EXPECT_NE(lines[0].find("expected content"), std::string::npos);
+    const auto events = messages.Messages();
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].Message, "expected content");
 }
 
 // =============================================================================
@@ -102,13 +102,13 @@ TEST(LogLimiterTest, LogTTLShouldLogAllowsLoggingAfterTTLExpires)
 TEST(LogLimiterTest, LogTTLWritesExactlyOneMessagePerWindow)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     const std::string key = "LogTTLWritesExactlyOneMessagePerWindow";
     LogTTLPolicy::LogTTL(key, 100.0, LogLevel::Warn, "first");
     LogTTLPolicy::LogTTL(key, 100.0, LogLevel::Warn, "second");
 
-    EXPECT_EQ(sink->msg_counter(), 1u);
+    EXPECT_EQ(messages.Count(), 1u);
 }
 
 TEST(LogLimiterTest, LogTTLTracksEachKeyIndependently)
@@ -125,7 +125,7 @@ TEST(LogLimiterTest, LogTTLTracksEachKeyIndependently)
 TEST(LogLimiterTest, LogTTLWritesTwoMessagesAcrossTwoWindows)
 {
     vigil::test::ScopedRegistry registry;
-    auto sink = vigil::test::AttachTestSink(LogSystem::Main());
+    vigil::test::MessageRecorder messages;
 
     const std::string key   = "LogTTLWritesTwoMessagesAcrossTwoWindows";
     constexpr double  kTTL  = 0.05;
@@ -135,5 +135,5 @@ TEST(LogLimiterTest, LogTTLWritesTwoMessagesAcrossTwoWindows)
     std::this_thread::sleep_for(kWait);
     LogTTLPolicy::LogTTL(key, kTTL, LogLevel::Info, "window 2");
 
-    EXPECT_EQ(sink->msg_counter(), 2u);
+    EXPECT_EQ(messages.Count(), 2u);
 }

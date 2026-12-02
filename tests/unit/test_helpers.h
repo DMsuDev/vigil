@@ -11,25 +11,24 @@
 
 #pragma once
 
-// White-box helpers: tests may peek inside the library (e.g. attach a sink
-// straight to a logger) to check what really happens. LogSystem is a single
-// global, so each test goes through ScopedRegistry to start from a clean state.
+// LogSystem is a single global, so each test goes through ScopedRegistry
+// to start from a clean state.
 //
 // This file is the ONLY place tests build configs. If the logging config API
 // changes, fix it here and the tests keep compiling.
 
 #include "vigil/logging/log_system.h"
-#include "logging/detail/logger_impl.h"
-
-#include "test_sink.h"
-
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <mutex>
+#include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace vigil::test {
 
@@ -63,6 +62,18 @@ inline std::filesystem::path UniqueLogPath()
 inline std::filesystem::path InLogDir(const std::filesystem::path& path)
 {
     return path.is_absolute() ? path : kLogDir / path;
+}
+
+/// @brief Whole content of @p path, or an empty string if it cannot be opened.
+[[nodiscard]] inline std::string ReadFile(const std::filesystem::path& path)
+{
+    std::ifstream file(path);
+    if (!file.is_open())
+        return {};
+
+    std::ostringstream contents;
+    contents << file.rdbuf();
+    return contents.str();
 }
 
 // =============================================================================
@@ -187,12 +198,43 @@ private:
     std::filesystem::path m_LogPath;
 };
 
-/// @brief Attaches a fresh TestSinkMt to @p logger and returns it.
-inline std::shared_ptr<TestSinkMt> AttachTestSink(Logger& logger)
-{
-    auto sink = std::make_shared<TestSinkMt>();
-    logger.Impl().AttachSink(sink);
-    return sink;
-}
+/// @brief Records every message emitted by the LogSystem through the public
+/// `OnMessage` hook, so tests can assert on what was logged.
+///
+/// Create it after the ScopedRegistry. Shutdown() clears the hooks, but the
+/// recorded messages stay readable, including those drained during shutdown.
+class MessageRecorder {
+public:
+    MessageRecorder() : m_State(std::make_shared<State>())
+    {
+        LogSystem::SetOnMessage([state = m_State](const LogMessageEvent& event) {
+            std::scoped_lock lock(state->Mutex);
+            state->Messages.push_back(event);
+        });
+    }
+
+    MessageRecorder(const MessageRecorder&)            = delete;
+    MessageRecorder& operator=(const MessageRecorder&) = delete;
+
+    [[nodiscard]] std::vector<LogMessageEvent> Messages() const
+    {
+        std::scoped_lock lock(m_State->Mutex);
+        return m_State->Messages;
+    }
+
+    [[nodiscard]] std::size_t Count() const
+    {
+        std::scoped_lock lock(m_State->Mutex);
+        return m_State->Messages.size();
+    }
+
+private:
+    struct State {
+        std::mutex Mutex;
+        std::vector<LogMessageEvent> Messages;
+    };
+
+    std::shared_ptr<State> m_State;
+};
 
 } // namespace vigil::test
