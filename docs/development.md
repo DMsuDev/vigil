@@ -1,29 +1,33 @@
 # Development
 
-Everything you need to work on Vigil day to day: building, testing, static analysis, code style, commits, continuous integration, and releases. For the internal design read [Architecture](architecture.md); for the contribution process read [CONTRIBUTING.md](https://github.com/DMsuDev/vigil/blob/main/CONTRIBUTING.md).
+Everything required to work on Vigil day to day: building, testing, static analysis, code style, commits, and releases. For internal design details, see [Architecture](architecture.md); for contribution guidelines, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Contents
 
 - [Development](#development)
+  - [Contents](#contents)
   - [Prerequisites](#prerequisites)
   - [Building](#building)
+    - [Build Checks for Contributors](#build-checks-for-contributors)
   - [Testing](#testing)
-  - [Static analysis and warnings](#static-analysis-and-warnings)
-  - [Code style](#code-style)
-  - [Pre-commit hooks](#pre-commit-hooks)
-  - [Commits and changelog](#commits-and-changelog)
-  - [Versioning and releases](#versioning-and-releases)
+    - [Testing Guidelines](#testing-guidelines)
+  - [Static Analysis and Warnings](#static-analysis-and-warnings)
+  - [Code Style](#code-style)
+  - [Pre-Commit Hooks](#pre-commit-hooks)
+  - [Commits and Changelog](#commits-and-changelog)
+  - [Versioning and Releases](#versioning-and-releases)
 
 ## Prerequisites
 
-- CMake 3.28 or newer and a C++17 compiler (GCC 13+, Clang 18+, MSVC, or Apple Clang).
-- Ninja is recommended: it is required for `compile_commands.json` and clang-tidy.
-- On Linux and macOS: a POSIX shell, `make`, and a C compiler (the vendored `libbacktrace` is built with `configure` and `make`).
-- On Windows: Visual Studio with the C++ workload. Use a Developer shell for the `windows-ninja-*` presets.
-- Optional: [pre-commit](https://pre-commit.com) and [git-cliff](https://git-cliff.org) (changelog).
-- Network access for the first configure: GoogleTest is fetched with `FetchContent`.
+- **Core tools:** CMake 3.28+ and a C++17 compiler (GCC 13+, Clang 18+, MSVC, or Apple Clang).
+- **Ninja (recommended):** Required for `compile_commands.json` and `clang-tidy`.
+- **Platform build tools:** POSIX shell, `make`, and a C compiler on Linux/macOS (for `libbacktrace`); Visual Studio C++ workload on Windows (use a Developer shell for `windows-ninja-*` presets).
+- **Optional:** [pre-commit](https://pre-commit.com) and [git-cliff](https://git-cliff.org).
+- **Network access:** Needed on first configure to fetch GoogleTest via `FetchContent`.
 
 ## Building
 
-The quickest route is a preset (see [Getting started](getting-started.md#presets)):
+Use a preset from `CMakePresets.json` (see [CMake Presets](getting-started.md#cmake-presets)):
 
 ```bash
 cmake --preset linux-dev
@@ -31,7 +35,7 @@ cmake --build --preset linux-dev-debug
 ctest --preset linux-dev-debug
 ```
 
-Without presets:
+Or configure manually:
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -39,21 +43,20 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Notes:
+### Build Checks for Contributors
 
-- Debug and RelWithDebInfo builds turn assertions and scoped logging on by default.
-- The same sources must build as a **static** and a **shared** library. When you touch exports, check both (`-DBUILD_SHARED_LIBS=ON`).
-- Build under C++17 **and** C++20 (`-DCMAKE_CXX_STANDARD=17`) when you touch macros or public headers: `assert.h` has a separate implementation for each.
+- Verify both **static** and **shared** (`-DBUILD_SHARED_LIBS=ON`) builds whenever you modify public symbols or `VIGIL_API` exports.
+- Test under both **C++17** (`-DCMAKE_CXX_STANDARD=17`) and **C++20** when changing macros or public headers, as `assert.h` has distinct implementations per standard.
 
 ## Testing
 
-| Suite    | Enabled by                                 | Location        | What it does                                                                                                           |
-| :------- | :----------------------------------------- | :-------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| Unit     | `VIGIL_BUILD_TESTS=ON` (default top-level) | `tests/unit/`   | GoogleTest suite compiled into one executable. Sources are discovered automatically.                                   |
-| Crash    | `VIGIL_CRASH_TESTS=ON`                     | `tests/crash/`  | Builds a program that intentionally crashes in many ways and expects the handler to report each one.                   |
-| Consumer | `VIGIL_CONSUMER_TESTS=ON`                  | `tests/cmake_*` | Configures and builds tiny projects that consume Vigil through `FetchContent`, `add_subdirectory`, and `find_package`. |
+| Suite    | CMake Option              | Location        | Description                                                                         |
+| :------- | :------------------------ | :-------------- | :---------------------------------------------------------------------------------- |
+| Unit     | `VIGIL_BUILD_TESTS=ON`    | `tests/unit/`   | GoogleTest suite covering logging, hooks, assertions, and utilities.                |
+| Crash    | `VIGIL_CRASH_TESTS=ON`    | `tests/crash/`  | Child processes that trigger fatal faults and verify crash report generation.       |
+| Consumer | `VIGIL_CONSUMER_TESTS=ON` | `tests/cmake_*` | End-to-end projects testing `FetchContent`, `add_subdirectory`, and `find_package`. |
 
-Test labels let you run a subset:
+Run specific suites using CTest labels:
 
 ```bash
 ctest --test-dir build -L unit
@@ -61,46 +64,42 @@ ctest --test-dir build -L crash
 ctest --test-dir build -L install
 ```
 
-Guidelines:
+### Testing Guidelines
 
-- Unit tests link against the library and may include private headers from `src/`.
-- Unit tests that touch the global `LogSystem` must reset it (`Shutdown()`) so tests stay independent.
-- GoogleTest is fetched at configure time (v1.17.0), so the unit suite needs network access the first time.
-- Crash tests are expected to die; they are registered with `WILL_FAIL`. Add new triggers as described in [Architecture](architecture.md#add-a-crash-trigger).
-- Crash and consumer suites pass `CMAKE_BUILD_TYPE` to `ctest --build-and-test`. Multi-config generators leave it empty, so configure these suites with a single-config generator and an explicit build type, as CI does.
-- Coverage: configure with `-DVIGIL_ENABLE_COVERAGE=ON` (GCC, Clang, or Apple Clang, with tests enabled).
+- Unit tests that initialize `LogSystem` must isolate state via `vigil::test::ScopedRegistry` (or call `LogSystem::Shutdown()` before exiting) so tests remain independent.
+- Crash test cases expect non-zero exit codes (`WILL_FAIL`); add new crash triggers in `tests/crash/` and register them in `tests/crash/CMakeLists.txt`.
+- To run crash and consumer suites locally, use the `*-consumer-full` or `*-consumer-source` presets (e.g., `ctest --preset linux-consumer-full-release`). If configuring manually with a multi-config generator, pass `-C Debug` or `-C Release` to `ctest`.
+- Enable coverage instrumentation with `-DVIGIL_ENABLE_COVERAGE=ON` (requires `VIGIL_BUILD_TESTS=ON`).
 
-## Static analysis and warnings
+## Static Analysis and Warnings
 
-- `VIGIL_BUILD_WARNINGS` (default `ON` at top level) applies a strict warning set to Vigil's own targets. CI also sets `VIGIL_WARNINGS_AS_ERRORS=ON`.
-- `VIGIL_ENABLE_CLANG_TIDY=ON` runs clang-tidy during compilation using the repository's `.clang-tidy`. It needs the Ninja or Makefile generators. The `*-ci` Ninja presets enable it.
-- Fix the underlying problem instead of suppressing a warning. If a suppression is unavoidable, scope it as narrowly as possible and explain why in a comment.
+- `VIGIL_BUILD_WARNINGS=ON` enables strict compiler warnings on Vigil's targets (`VIGIL_WARNINGS_AS_ERRORS=ON` in CI).
+- `VIGIL_ENABLE_CLANG_TIDY=ON` runs `clang-tidy` during C++ compilation using `.clang-tidy` (requires Ninja or Makefiles).
+- Fix underlying issues rather than suppressing warnings. If a suppression is unavoidable, keep its scope minimal and document why.
 
-## Code style
+## Code Style
 
-| Item                    | Convention                                                                  |
+| Element                 | Convention                                                                  |
 | :---------------------- | :-------------------------------------------------------------------------- |
 | Types and functions     | `PascalCase`                                                                |
 | Local variables         | `camelCase`                                                                 |
 | Private members         | `m_` prefix (`m_Name`)                                                      |
 | Static and global state | `s_` and `g_` prefixes (`g_Mutex`)                                          |
-| Constants               | Follow the surrounding code; `constexpr` over macros                        |
-| Macros                  | `VIGIL_UPPER_SNAKE_CASE`, prefixed, with parentheses around macro arguments |
+| Constants               | `constexpr` over macros; match surrounding naming                           |
+| Macros                  | `VIGIL_UPPER_SNAKE_CASE`, prefixed, parenthesized arguments                 |
 | Namespaces              | Public API in `vigil`; internals in `vigil::detail` or anonymous namespaces |
-| Ownership               | `Scope<T>` by default, `Shared<T>` only for shared ownership                |
-| Platform checks         | `VIGIL_PLATFORM_*`, `VIGIL_COMPILER_*`, wrappers in `compiler_attributes.h` |
-| Language                | Comments, docs, identifiers, and commit messages in English                 |
+| Ownership               | `Scope<T>` by default; `Shared<T>` only for shared ownership                |
+| Platform checks         | `VIGIL_PLATFORM_*` and `VIGIL_COMPILER_*` macros                            |
+| Language                | All code, comments, docs, and commits in English                            |
 
-Other rules:
+Additional rules:
 
-- Mark exported public symbols `VIGIL_API`.
-- Do not add third-party types to public headers (the existing `fmt` usage is the exception).
-- Comment _why_, not _what_. Public declarations get Doxygen-style comments.
-- Keep CMake changes minimal and consistent with the existing helper functions.
+- Mark exported symbols with `VIGIL_API` and never introduce third-party types into public headers (beyond existing `fmt` usage).
+- Write Doxygen comments on public declarations and focus inline comments on _why_, not _what_.
 
-## Pre-commit hooks
+## Pre-Commit Hooks
 
-The repository ships a `.pre-commit-config.yaml` with whitespace and line-ending checks, YAML formatting, `markdownlint`, `codespell`, `actionlint`, a commit message check, and a manual `gitleaks` scan.
+`.pre-commit-config.yaml` enforces formatting, `markdownlint`, `codespell`, `actionlint`, Conventional Commits, and secret scanning (`gitleaks`):
 
 ```bash
 pip install pre-commit
@@ -109,11 +108,11 @@ pre-commit install --hook-type commit-msg
 pre-commit run --all-files
 ```
 
-Markdown changes under `docs/` are linted, so run the hooks before opening a pull request.
+Run `pre-commit` before opening a pull request, especially when modifying files under `docs/`.
 
-## Commits and changelog
+## Commits and Changelog
 
-Vigil follows [Conventional Commits](https://www.conventionalcommits.org). The changelog is generated from them by git-cliff (see `cliff.toml`) and is never edited by hand.
+Vigil uses [Conventional Commits](https://conventionalcommits.org), and `CHANGELOG.md` is generated automatically via `git-cliff` (`cliff.toml`).
 
 ```text
 <type>(<optional scope>): <short imperative summary>
@@ -123,32 +122,24 @@ Vigil follows [Conventional Commits](https://www.conventionalcommits.org). The c
 <optional footer: BREAKING CHANGE: ..., Closes #123>
 ```
 
-| Type       | Use for                               | In the changelog    |
-| :--------- | :------------------------------------ | :------------------ |
-| `feat`     | New functionality                     | Yes                 |
-| `fix`      | Bug fixes                             | Yes                 |
-| `perf`     | Performance improvements              | Yes                 |
-| `refactor` | Restructuring without behavior change | Yes                 |
-| `docs`     | Documentation                         | Only as `docs(api)` |
-| `test`     | Tests                                 | Maintenance         |
-| `ci`       | CI and workflow changes               | Maintenance         |
-| `chore`    | Tooling and housekeeping              | Maintenance         |
+| Type       | Purpose                                    | Included in Changelog |
+| :--------- | :----------------------------------------- | :-------------------- |
+| `feat`     | New feature                                | Yes                   |
+| `fix`      | Bug fix                                    | Yes                   |
+| `perf`     | Performance improvement                    | Yes                   |
+| `refactor` | Code restructuring without behavior change | Yes                   |
+| `docs`     | Documentation updates                      | Only `docs(api)`      |
+| `test`     | Test additions or updates                  | Maintenance           |
+| `ci`       | CI workflow changes                        | Maintenance           |
+| `chore`    | Tooling and maintenance                    | Maintenance           |
 
-Mark breaking changes with `!` after the type or scope (`feat(api)!: ...`) or a `BREAKING CHANGE:` footer. Use the `docs(api)` scope for documentation changes users should see in release notes (API behavior, new options); plain `docs:` commits stay out of the changelog.
+Indicate breaking changes with `!` (`feat(api)!: ...`) or a `BREAKING CHANGE:` footer. Use `docs(api)` for documentation updates relevant to end users; general `docs:` commits are omitted from release notes.
 
-## Versioning and releases
+## Versioning and Releases
 
-Vigil uses [Semantic Versioning](https://semver.org). `VERSION` is the single source of truth:
+Vigil follows [Semantic Versioning](https://semver.org) with `VERSION` as the single source of truth (`X.Y.Z` for releases, `X.Y.Z-WIP` on `main`). `vigil/version.h` is generated automatically at configure time.
 
-- Stable releases are `X.Y.Z`.
-- Development builds on `main` are `X.Y.Z-WIP`. CMake accepts only these two forms.
-- `version.h` is generated from `VERSION` at configure time. Never edit it.
-
-To cut a release:
-
-1. Make sure `main` is green in CI.
-2. Remove `-WIP` from `VERSION`, regenerate `CHANGELOG.md` with git-cliff, and merge.
-3. Create a GitHub release with the tag `vX.Y.Z`. The `publish-release` workflow validates the tag format, builds the packages, and attaches them with a `SHA256SUMS.txt` file.
-4. Bump `VERSION` to the next `-WIP` version.
-
-Pre-releases are published manually from the `pre-release` workflow and tagged from the `-WIP` version in `VERSION`.
+1. Ensure `main` passes all CI checks.
+2. Remove `-WIP` from `VERSION`, update `CHANGELOG.md` with `git-cliff`, and merge to `main`.
+3. Tag and publish a GitHub Release as `vX.Y.Z` (triggers `publish-release` to build archives and `SHA256SUMS.txt`).
+4. Bump `VERSION` to the next `X.Y.Z-WIP` cycle.

@@ -10,29 +10,29 @@
     Structured Logging • Assertions • Crash Handling
   </p>
 
-[![License MIT](https://img.shields.io/github/license/DMsuDev/vigil?style=flat&logo=open-source-initiative&logoColor=white)](https://github.com/DMsuDev/vigil/blob/main/LICENSE)
-![Version](https://img.shields.io/github/v/release/DMsuDev/vigil?style=flat&label=Version&color=purple)
-[![Linux Build](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml)
-[![Windows Build](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml)
-[![macOS Build](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml)
-[![Integration Build](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml)
+[![License MIT](https://shields.io)](https://github.com)
+![Version](https://shields.io)
+[![Linux Build](https://github.com)](https://github.com)
+[![Windows Build](https://github.com)](https://github.com)
+[![macOS Build](https://github.com)](https://github.com)
+[![Integration Build](https://github.com)](https://github.com)
 
 </div>
 
 ## Overview
 
-**Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com/gabime/spdlog). Overall, the library serves as a shared set of utilities for my own projects.
+**Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com). Overall, the library serves as a shared set of utilities for my own projects.
 
 Vigil supports **C++17 and later** on **Linux**, **Windows**, and **macOS**.
 
 ## Features
 
-- **Structured logging:** A flexible logging system with named loggers, configurable output levels, console and rotating file output, and support for asynchronous logging. [Learn more](docs/user-guide.md#logging)
-- **Lifecycle hooks:** Keep track of logging events and integrate them with in-app consoles, monitoring tools, or automated tests. [Learn more](docs/user-guide.md#lifecycle-hooks)
-- **Rate limiting:** Keep repetitive messages under control with one-time and time-based logging policies. [Learn more](docs/user-guide.md#rate-limited-logging)
-- **Assertions:** Catch unexpected conditions early with clear failure messages, source information, and stack traces. [Learn more](docs/user-guide.md#assertions)
-- **Scoped instrumentation:** Track when code sections begin and end, including how long they take to execute. [Learn more](docs/user-guide.md#scoped-logging)
-- **Crash handling:** Capture fatal signals and unhandled exceptions, collect stack traces, and generate crash reports to help investigate failures. [Learn more](docs/user-guide.md#crash-handling)
+- **Structured logging:** A flexible logging system with named loggers, configurable output levels, console and rotating file output, and support for asynchronous logging. [Learn more](docs/guide/quickstart.md)
+- **Lifecycle hooks:** Keep track of logging events and integrate them with in-app consoles, monitoring tools, or automated tests. [Learn more](docs/guide/hooks.md)
+- **Rate limiting:** Keep repetitive messages under control with one-time and time-based logging policies. [Learn more](docs/guide/rate-limiting.md)
+- **Assertions:** Catch unexpected conditions early with clear failure messages, source information, and stack traces. [Learn more](docs/guide/assertions.md)
+- **Scoped instrumentation:** Track when code sections begin and end, including how long they take to execute. [Learn more](docs/guide/scoped-logging.md)
+- **Crash handling:** Capture fatal signals and unhandled exceptions, collect stack traces, and generate crash reports to help investigate failures. [Learn more](docs/guide/crash-handling.md)
 
 ## Quick start
 
@@ -43,7 +43,7 @@ include(FetchContent)
 
 FetchContent_Declare(
   vigil
-  GIT_REPOSITORY https://github.com/DMsuDev/vigil.git
+  GIT_REPOSITORY https://github.com
   GIT_TAG        <version> # Replace <version> with the desired release tag or commit hash
   GIT_SHALLOW    TRUE
 )
@@ -62,8 +62,8 @@ See the [Getting started](docs/getting-started.md#adding-vigil-to-your-project) 
 int main()
 {
     vigil::LogSystemConfig config;
-    config.Name = "MyApp";
-    config.LogDir = "logs";
+    config.Main.Name = "MyApp";
+    config.LogDir    = "logs";
 
     vigil::LogSystem::Init(config);
 
@@ -90,28 +90,29 @@ int main()
 | Document                                   | Contents                                                                                    |
 | :----------------------------------------- | :------------------------------------------------------------------------------------------ |
 | [Getting started](docs/getting-started.md) | Requirements, installation, CMake options and presets, and troubleshooting                  |
-| [User guide](docs/user-guide.md)           | Logging, hooks, rate limiting, assertions, scoped logging, stack traces, and crash handling |
+| [User guide](docs/guide/README.md)         | Logging, hooks, rate limiting, assertions, scoped logging, stack traces, and crash handling |
 | [Architecture](docs/architecture.md)       | Internal layers, threading model, crash pipeline, build system, and design decisions        |
 | [Development](docs/development.md)         | Building, testing, CI, code style, commits, and releases                                    |
 
 ## Examples
 
-Fully worked examples covering the library's features are available under [`examples/`](https://github.com/DMsuDev/vigil/tree/main/examples):
+Fully worked examples covering the library's features are available under [`examples/`](https://github.com):
 
-| Example        | Source                                                                    | Covers                                             |
-| :------------- | :------------------------------------------------------------------------ | :------------------------------------------------- |
-| Logging        | [`logger_example.cpp`](examples/logging/logger_example.cpp)               | Basic configuration, rate limits, and log levels   |
-| Assertions     | [`assert_example.cpp`](examples/diagnostics/assert_example.cpp)           | Assertion macros, failures, and CLI dispatch       |
-| Scoped logging | [`scoped_example.cpp`](examples/logging/scoped_example.cpp)               | Function scopes, nested scopes, and manual markers |
-| Hooks          | [`hooks_example.cpp`](examples/logging/hooks_example.cpp)                 | Hook configuration, cleanup, and events            |
-| Crash handling | [`crash_guard_example.cpp`](examples/diagnostics/crash_guard_example.cpp) | Exception capture and OS signal handling           |
+| Example        | Source                                                                    | Covers                                               |
+| :------------- | :------------------------------------------------------------------------ | :--------------------------------------------------- |
+| Logging        | [`logger_example.cpp`](examples/logging/logger_example.cpp)               | Basic configuration, file sinks, rate limits, levels |
+| Async logging  | [`async_example.cpp`](examples/logging/async_example.cpp)                 | Call-site latency, queue draining, mixed sync/async  |
+| Assertions     | [`assert_example.cpp`](examples/diagnostics/assert_example.cpp)           | Assertion macros, failures, and CLI dispatch         |
+| Scoped logging | [`scoped_example.cpp`](examples/logging/scoped_example.cpp)               | Function scopes, nested scopes, and manual markers   |
+| Hooks          | [`hooks_example.cpp`](examples/logging/hooks_example.cpp)                 | Hook configuration, cleanup, and events              |
+| Crash handling | [`crash_guard_example.cpp`](examples/diagnostics/crash_guard_example.cpp) | Exception capture and OS signal handling             |
 
 > [!NOTE]
 > Examples are built with `VIGIL_BUILD_EXAMPLES=ON`.
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com/DMsuDev/vigil/blob/main/CONTRIBUTING.md) before submitting changes.
+Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com) before submitting changes.
 
 ## License
 

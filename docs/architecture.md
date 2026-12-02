@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how Vigil is put together and why. It is aimed at contributors and anyone who wants to understand the internals. For how to _use_ Vigil, read the [User guide](user-guide.md).
+This document explains how Vigil is put together and why. It is aimed at contributors and anyone who wants to understand the internals. For how to _use_ Vigil, read the [User Guide](guide/README.md).
 
 - [Architecture](#architecture)
   - [Goals](#goals)
@@ -60,29 +60,30 @@ flowchart TD
 
 ### Registry state
 
-`log_system.cpp` keeps all state in file-level globals guarded by one `std::recursive_mutex` (`g_Mutex`): the initialized flag, the main logger, a `name -> Logger` map, the shared console and file sinks, the global log directory, the async flags, and a `HooksRegistry`.
+`log_system.cpp` keeps all state in file-level globals guarded by one `std::recursive_mutex` (`g_Mutex`) and a separate `std::mutex` (`g_LevelMutex`) for atomic level updates: the initialized flag, the main logger, a `name -> Logger` map, the shared console and file sinks, the base log directory (`std::filesystem::path`), the async flags and queue size, and a `HooksRegistry`.
 
 ### Initialization
 
-`LogSystem::Init()` builds, in order: the asynchronous thread pool (only if requested), the console sink, the lazy file sink, the main `LoggerImpl`, and finally registers the logger with spdlog and makes it spdlog's default. Any exception resets the partially built state and leaves the system uninitialized.
+`LogSystem::Init()` builds, in order: the asynchronous thread pool (only if the main logger resolves to asynchronous), the console sink, the shared file sink (configured via `LogSystemConfig::Main.File`, defaulting to lazy creation), the main `LoggerImpl`, and finally registers the logger with spdlog and makes it spdlog's default. Any exception resets the partially built state and leaves the system uninitialized.
 
 ### Sinks
 
 - **Console:** colored stdout sink with the pattern `%^[%T] [%n] %v%$`.
-- **File:** a `LazyFileSink` wrapping either a rotating file sink (append mode, 10 MiB, 5 files) or a truncating basic file sink. The real sink is created on the first message that reaches it. If creation throws, the failure is reported once to `stderr`, further messages to that sink are dropped, and other sinks keep working.
+- **File:** by default, a `LazyFileSink` (or an immediate sink when `FileCreationMode::Immediate` is requested) wrapping either a rotating file sink (append mode, 10 MiB, 5 files) or a truncating basic file sink. In lazy mode, the real sink is created on the first message that reaches it. If creation throws, the failure is reported once to `stderr`, further messages to that sink are dropped, and other sinks keep working.
 - **Callback:** `CallbackSink` forwards `msg.payload` to `OnMessage` as an owned `LogMessageEvent`. It is created lazily when an `OnMessage` hook is registered and attached to every logger.
 
-`Create(name)` reuses the shared console and file sinks. `Create(LogConfig)` builds a dedicated file sink when a file name, a directory (explicit or inherited), or a file level is in effect.
+`Create(name)` reuses the shared console and file sinks. `Create(LoggerConfig)` builds a dedicated file sink only when `LoggerConfig::File` is explicitly set; otherwise, the logger shares the main file sink.
 
 ### Async
 
-spdlog has exactly one thread pool, created lazily (`EnsureAsyncThreadPool`) the first time any logger resolves to asynchronous. Async loggers use the `overrun_oldest` overflow policy. `Shutdown()` calls `spdlog::shutdown()`, whose pool teardown drains queued messages.
+spdlog has exactly one thread pool, created lazily (`EnsureAsyncThreadPool`) the first time any logger (main or named) resolves to asynchronous. Async loggers use the `overrun_oldest` overflow policy. `Shutdown()` calls `spdlog::shutdown()`, whose pool teardown drains queued messages.
 
 ## Threading model
 
 | Concern                                  | Mechanism                                                                                                                                       |
 | :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Registry                                 | `g_Mutex` (recursive). Every public `LogSystem` function locks it.                                                                              |
+| Level updates                            | `g_LevelMutex` (non-recursive). Serializes reading the old level and setting the new one, including silent updates inside `OnMessage`.          |
 | Logging                                  | spdlog loggers are thread-safe; Vigil's sinks use `_mt` mutexes.                                                                                |
 | `OnLevelChange`, `OnFlush`, `OnShutdown` | Copied while the lock is held, invoked **after** it is released. Callbacks may re-enter `LogSystem`.                                            |
 | `OnMessage`                              | Invoked on the logging thread inside the callback sink's own mutex. It must stay fast and must not call `LogSystem`.                            |
@@ -228,7 +229,7 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 - Level updates, including silent updates from `OnMessage`, use a separate non-recursive level mutex to serialize the old-level read and update. The lock order is registry mutex followed by level mutex; code holding the level mutex must not acquire any other lock. Non-silent updates hold the registry lock during the update, preventing `Shutdown()` from tearing down the logger mid-update. `OnLevelChange` callbacks run unlocked, may execute concurrently, and are not guaranteed to run in change order.
 - **Uninitialized use never throws from free functions and macros.** They assert in debug builds and print one warning in release. `Create`, `Main`, and `Get` do throw `std::logic_error` because they must return a reference.
 - **Removing or replacing a logger also drops its name in spdlog.** `Remove()` and `SetMain()` call `spdlog::drop(name)` so the name can be reused.
-- **File sinks are lazy and thread-safe.** A missing file never aborts logging, and unused loggers never leave empty `.log` files.
+- **File sinks are lazy by default and thread-safe.** A missing file never aborts logging, and unused loggers never leave empty `.log` files unless `FileCreationMode::Immediate` is explicitly requested.
 - **`LevelChangeEvent` and `FlushEvent` hold `string_view`s.** Names are copied into locals while the lock is held so the view stays valid when the callback runs afterwards.
 
 ### Crash handling

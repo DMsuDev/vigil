@@ -1,33 +1,38 @@
 # Getting Started
 
-This page takes you from zero to a working Vigil build: requirements, the three ways to integrate it, every CMake option, the available presets, and fixes for common problems.
+This guide covers system requirements, integrating Vigil into your CMake build, configuration options, presets, and troubleshooting. For API usage and features, see the [User Guide](guide/README.md).
 
-- [Requirements](#requirements)
-- [Adding Vigil to your project](#adding-vigil-to-your-project)
-- [Your first program](#your-first-program)
-- [CMake options](#cmake-options)
-- [Presets](#presets)
-- [Troubleshooting](#troubleshooting)
+## Contents
+
+- [Getting Started](#getting-started)
+  - [Contents](#contents)
+  - [Requirements](#requirements)
+  - [Adding Vigil to Your Project](#adding-vigil-to-your-project)
+    - [Option 1: FetchContent (Recommended)](#option-1-fetchcontent-recommended)
+    - [Option 2: Subdirectory](#option-2-subdirectory)
+    - [Option 3: Installed Package](#option-3-installed-package)
+  - [Verifying Your Setup](#verifying-your-setup)
+  - [CMake Options](#cmake-options)
+    - [Core Library](#core-library)
+    - [Warnings, Tooling \& Tests](#warnings-tooling--tests)
+    - [Configuration Details](#configuration-details)
+  - [CMake Presets](#cmake-presets)
+  - [Troubleshooting](#troubleshooting)
 
 ## Requirements
 
-| Item          | Requirement                                                                                                                                           |
-| :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language      | C++17 or newer for the library.                                                                                                                       |
-| Build system  | CMake 3.28 or newer.                                                                                                                                  |
-| Platforms     | Windows, Linux, macOS.                                                                                                                                |
-| Compilers     | MSVC, clang-cl, Clang, GCC. CI covers GCC 13 and Clang 18 on Linux, MSVC on Windows, and the default Xcode toolchain on macOS (arm64).                |
-| Architectures | x86_64 and ARM64 are validated. x86 (32-bit) is experimental.                                                                                         |
-| Dependencies  | `fmt` (part of Vigil's public API), `spdlog` (private, vendored), `libbacktrace` (vendored, POSIX only), a threads library, and `dbghelp` on Windows. |
+- **Language & Build System:** C++17 or newer and CMake 3.28 or newer.
+- **Platforms & Compilers:** Windows (MSVC, clang-cl), Linux (GCC 13+, Clang 18+), and macOS (Xcode Clang). Validated on x86_64 and ARM64 (32-bit x86 is experimental).
+- **Dependencies:** `fmt` (exposed in public headers), `spdlog` (bundled internally), `libbacktrace` (bundled on POSIX when stack traces are enabled), system threads, and `dbghelp` on Windows.
 
 > [!NOTE]
-> On Linux and macOS, `libbacktrace` is configured and built with `configure` and `make` during your build. You need a POSIX shell, `make`, and a C compiler. This only applies when `VIGIL_ENABLE_STACK_TRACE` is `ON` (the default).
+> On Linux and macOS, the bundled `libbacktrace` builds via `configure` and `make`, which requires a POSIX shell, `make`, and a C compiler when `VIGIL_ENABLE_STACK_TRACE=ON`.
 
-## Adding Vigil to your project
+## Adding Vigil to Your Project
 
-Always pin to a **release tag** (or a commit hash). The `main` branch can change at any time.
+Always pin to a **release tag** or a specific commit hash, as the `main` branch is under active development.
 
-### Option 1: FetchContent (recommended)
+### Option 1: FetchContent (Recommended)
 
 ```cmake
 include(FetchContent)
@@ -35,7 +40,7 @@ include(FetchContent)
 FetchContent_Declare(
   vigil
   GIT_REPOSITORY https://github.com/DMsuDev/vigil.git
-  GIT_TAG        <version> # Replace <version> with the desired release tag or commit hash
+  GIT_TAG        v0.9.0 # Replace with your target release tag
   GIT_SHALLOW    TRUE
 )
 
@@ -44,31 +49,27 @@ target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
 > [!NOTE]
-> For a commit hash instead of a tag, remove `GIT_SHALLOW`
-> CMake only supports
-branch and tag names with shallow Git clones.
+> If you pin to a commit hash instead of a tag, omit `GIT_SHALLOW TRUE` because CMake only supports shallow clones for branch and tag names.
 
 ### Option 2: Subdirectory
 
-Copy or vendor Vigil into your tree (a Git submodule works well) and add it:
+Vendor Vigil into your repository (for example, as a Git submodule) and include it directly:
 
 ```cmake
 add_subdirectory(vendor/vigil)
 target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
-`fmt` and `spdlog` are bundled and built as static libraries. If your project already
-defines the `fmt::fmt` or `spdlog::spdlog` targets before adding Vigil, those are reused
-instead, so add your own copies first.
+`fmt` and `spdlog` are built as static libraries by default. If your project already defines `fmt::fmt` or `spdlog::spdlog` before calling `add_subdirectory`, Vigil reuses your existing targets.
 
-### Option 3: Installed package
+### Option 3: Installed Package
 
-Build and install Vigil once, then find it from any project:
+Build and install Vigil once, then consume it via `find_package`:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVIGIL_INSTALL=ON
 cmake --build build --parallel --config Release
-cmake --install build --config Release --prefix ./path/to/install
+cmake --install build --config Release --prefix /path/to/install
 ```
 
 ```cmake
@@ -76,118 +77,86 @@ find_package(Vigil CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
-If CMake cannot locate `VigilConfig.cmake`, pass the install prefix:
-
-```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH="/path/to/install"
-```
+If CMake cannot locate `VigilConfig.cmake`, pass `-DCMAKE_PREFIX_PATH="/path/to/install"` when configuring your project.
 
 > [!IMPORTANT]
-> `VIGIL_INSTALL=ON` forces `VIGIL_USE_SYSTEM_FMT=ON`, because `fmt` appears in Vigil's public headers. Install `fmt` first (`libfmt-dev` on Debian/Ubuntu, `brew install fmt` on macOS, `vcpkg install fmt` on Windows). Consumers of the installed package need `fmt` to be discoverable too, since `find_package(Vigil)` calls `find_dependency(fmt CONFIG)`.
+> `VIGIL_INSTALL=ON` requires a system-installed `fmt` (`VIGIL_USE_SYSTEM_FMT=ON`) because `fmt` types appear in Vigil's public headers. Install `fmt` via your package manager (`libfmt-dev`, `brew install fmt`, or `vcpkg install fmt`) so `find_package(Vigil)` can resolve `find_dependency(fmt CONFIG)`.
 
-An install contains:
-
-- the public headers, including the generated `vigil/version.h`
-- the `vigil` library and the vendored libraries it links against (`libbacktrace.a` on POSIX)
-- the CMake package files under `lib/cmake/Vigil`
-- a pkg-config file (`Vigil.pc`) under `lib/pkgconfig`
-- the README, LICENSE, and complete `docs/` directory under `share/doc/Vigil`
-
-Pre-built static archives for Linux x64, Windows x64, and macOS arm64 are attached to each [GitHub release](https://github.com/DMsuDev/vigil/releases), together with a `SHA256SUMS.txt` file.
+Pre-built static archives for Linux x64, Windows x64, and macOS ARM64 are also available on the [GitHub Releases](https://github.com/DMsuDev/vigil/releases) page along with `SHA256SUMS.txt`.
 
 > [!NOTE]
-> CMake is the recommended way to consume Vigil. The `Vigil.pc` file only describes Vigil itself; you must also link `fmt` and the vendored dependencies, and enable `/Zc:preprocessor` when using MSVC.
+> CMake is the recommended integration method. If you consume `Vigil.pc` via `pkg-config`, you must link `fmt` and platform libraries manually and pass `/Zc:preprocessor` on MSVC.
 
-## Your first program
+## Verifying Your Setup
+
+Once linked, verify that headers, formatting, and platform utilities work as expected:
 
 ```cpp
 #include <vigil/vigil.h>
 
 int main()
 {
-    vigil::LogSystemConfig config;
-    config.Name         = "MyApp";
-    config.LogDir       = "logs";
-    config.ConsoleLevel = vigil::LogLevel::Info;
-    vigil::LogSystem::Init(config);
+    vigil::EnableUTF8Console();
+    vigil::LogSystem::Init({
+        .Main   = { .Name = "MyApp" },
+        .LogDir = "logs",
+    });
 
-    vigil::Info("Hello from Vigil {}", VIGIL_VERSION_FULL);
+    vigil::Info("Vigil {} initialized.", vigil::version::full_string);
 
     vigil::LogSystem::Shutdown();
 }
 ```
 
-Running the program prints the message to the console and creates `logs/MyApp.log`. The file is only created once the first message reaches it. Continue with the [User guide](user-guide.md).
+Next, read the [Quickstart Guide](guide/quickstart.md) to explore logging, sinks, assertions, and crash handling.
 
-## CMake options
+## CMake Options
 
-Every option is declared in the root `CMakeLists.txt` and is used as `-DOPTION=VALUE`.
+Pass options during configuration using `-DOPTION=VALUE`. Options marked _"when top-level"_ default to `OFF` when Vigil is included as a subproject.
 
-### Library
+### Core Library
 
-| Option                     | Default                      | Description                                                                          |
-| :------------------------- | :--------------------------- | :----------------------------------------------------------------------------------- |
-| `VIGIL_BUILD_SHARED`       | value of `BUILD_SHARED_LIBS` | Build Vigil as a shared library instead of a static one.                             |
-| `VIGIL_USE_SYSTEM_FMT`     | value of `VIGIL_INSTALL`     | Use a system-installed `fmt` instead of the vendored copy.                           |
-| `VIGIL_ENABLE_STACK_TRACE` | `ON`                         | Enable stack trace capture and symbolication (used by assertions and crash reports). |
-| `VIGIL_ENABLE_ASSERTS`     | `OFF`, `ON` in Debug builds  | Enable the `VIGIL_ASSERT*` macros. When off they compile to nothing.                 |
-| `VIGIL_ENABLE_SCOPED_LOG`  | `OFF`, `ON` in Debug builds  | Enable the RAII scope instrumentation macros.                                        |
-| `VIGIL_INSTALL`            | `OFF`                        | Generate the install target and package metadata.                                    |
+| Option                     | Default                                       | Description                                                                                 |
+| :------------------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------ |
+| `VIGIL_BUILD_SHARED`       | Value of `BUILD_SHARED_LIBS`                  | Build Vigil as a shared library instead of static.                                          |
+| `VIGIL_USE_SYSTEM_FMT`     | Value of `VIGIL_INSTALL`                      | Link against a system `fmt` instead of the bundled copy (required when `VIGIL_INSTALL=ON`). |
+| `VIGIL_ENABLE_STACK_TRACE` | `ON`                                          | Enable cross-platform call stack capture and symbolication.                                 |
+| `VIGIL_ENABLE_ASSERTS`     | `ON` in Debug/RelWithDebInfo, `OFF` otherwise | Enable runtime assertion macros (compiled out when `OFF`).                                  |
+| `VIGIL_ENABLE_SCOPED_LOG`  | `ON` in Debug/RelWithDebInfo, `OFF` otherwise | Enable RAII scoped entry/exit trace logging.                                                |
+| `VIGIL_INSTALL`            | `OFF`                                         | Generate install targets, `VigilConfig.cmake`, and `Vigil.pc`.                              |
 
-### Build quality
+### Warnings, Tooling & Tests
 
-| Option                     | Default             | Description                                                                             |
-| :------------------------- | :------------------ | :-------------------------------------------------------------------------------------- |
-| `VIGIL_BUILD_WARNINGS`     | `ON` when top-level | Enable the strict compiler warning suite for Vigil's own targets.                       |
-| `VIGIL_WARNINGS_AS_ERRORS` | `OFF`               | Treat warnings as errors. Requires `VIGIL_BUILD_WARNINGS=ON`.                           |
-| `VIGIL_ENABLE_CLANG_TIDY`  | `OFF`               | Run clang-tidy during compilation. Needs a Ninja or Makefile generator.                 |
-| `VIGIL_ENABLE_COVERAGE`    | `OFF`               | Instrument for code coverage (GCC, Clang, AppleClang). Requires `VIGIL_BUILD_TESTS=ON`. |
+| Option                        | Default             | Description                                                                                      |
+| :---------------------------- | :------------------ | :----------------------------------------------------------------------------------------------- |
+| `VIGIL_BUILD_WARNINGS`        | `ON` when top-level | Enable strict compiler warning suites on Vigil's targets.                                        |
+| `VIGIL_WARNINGS_AS_ERRORS`    | `OFF`               | Treat compiler warnings as hard errors (`VIGIL_BUILD_WARNINGS=ON`).                              |
+| `VIGIL_ENABLE_CLANG_TIDY`     | `OFF`               | Run `clang-tidy` during C++ compilation (requires Ninja or Makefiles).                           |
+| `VIGIL_ENABLE_COVERAGE`       | `OFF`               | Enable code coverage instrumentation (requires `VIGIL_BUILD_TESTS=ON`).                          |
+| `VIGIL_BUILD_TESTS`           | `ON` when top-level | Build Vigil's unit-test suite.                                                                   |
+| `VIGIL_BUILD_EXAMPLES`        | `ON` when top-level | Build Vigil's example programs.                                                                  |
+| `VIGIL_CRASH_TESTS`           | `OFF`               | Enable Vigil crash integration tests.                                                            |
+| `VIGIL_CONSUMER_TESTS`        | `OFF`               | Enable CMake consumer integration tests (`FetchContent`, `add_subdirectory`, `find_package`).    |
+| `VIGIL_INSTALL_TESTS_CLEANUP` | `ON` when top-level | Delete generated consumer project directories after tests run (requires `VIGIL_BUILD_TESTS=ON`). |
 
-### Tests and examples
+### Configuration Details
 
-| Option                        | Default             | Description                                                                         |
-| :---------------------------- | :------------------ | :---------------------------------------------------------------------------------- |
-| `VIGIL_BUILD_TESTS`           | `ON` when top-level | Build the GoogleTest unit suite.                                                    |
-| `VIGIL_BUILD_EXAMPLES`        | `ON` when top-level | Build the example programs.                                                         |
-| `VIGIL_CRASH_TESTS`           | `OFF`               | Build the crash integration harness (processes that intentionally die).             |
-| `VIGIL_CONSUMER_TESTS`        | `OFF`               | Build the slow consumer tests (`FetchContent`, `add_subdirectory`, `find_package`). |
-| `VIGIL_INSTALL_TESTS_CLEANUP` | `ON` when top-level | Delete generated consumer project directories after the consumer tests run.         |
+- **Multi-config generators:** All presets in `CMakePresets.json` use multi-config generators (`Ninja Multi-Config` or `Visual Studio 18 2026`) with `Debug` and `Release` configurations. Because `VIGIL_ENABLE_ASSERTS` and `VIGIL_ENABLE_SCOPED_LOG` are evaluated at configure time, presets set them explicitly (`ON` in `dev` and `ci`, `OFF` in `package-*`).
+- **Public definitions:** `VIGIL_ENABLE_STACK_TRACE`, `VIGIL_ENABLE_ASSERTS`, `VIGIL_ENABLE_SCOPED_LOG`, `VIGIL_SHARED_LIBRARY`, and `/Zc:preprocessor` (on MSVC) propagate automatically to targets linking `vigil::vigil`.
+- **Compile-time log filtering:** Define `VIGIL_ACTIVE_LOG_LEVEL` on your target (from `0` Trace to `6` Off; e.g., `VIGIL_ACTIVE_LOG_LEVEL=2` for `Info` and above) to strip `VIGIL_LOG_*` calls at compile time. See [Log Levels](guide/levels.md).
 
-"When top-level" means Vigil is the root project. When Vigil is consumed as a subproject these options default to `OFF`.
+## CMake Presets
 
-### Things worth knowing about these options
+`CMakePresets.json` provides ready-made presets following `<platform>-<family>` (`windows-vs`, `windows-ninja`, `linux`, `macos`), all configured as multi-config builds (`Debug` and `Release`):
 
-- **Debug-dependent defaults.** `VIGIL_ENABLE_ASSERTS` and `VIGIL_ENABLE_SCOPED_LOG` default to `ON` for `Debug` and `RelWithDebInfo`, but only if you did not set them yourself. With a multi-config generator (Visual Studio, Ninja Multi-Config) the default is decided once at configure time and applies to every configuration. Set the option explicitly if you need different behavior per configuration.
-- **Settings propagate to consumers.** `VIGIL_ENABLE_STACK_TRACE`, `VIGIL_ENABLE_ASSERTS`, and `VIGIL_ENABLE_SCOPED_LOG` are public compile definitions, so code that links `vigil::vigil` sees the same configuration as the library. Likewise `VIGIL_SHARED_LIBRARY` is defined for consumers of a shared build, and `/Zc:preprocessor` is added for MSVC consumers.
-- **Shared libraries.** `BUILD_SHARED_LIBS=ON` is enough to get a shared Vigil, because `VIGIL_BUILD_SHARED` follows it. Public symbols are marked `VIGIL_API`; on GCC and Clang everything else is hidden. On Windows the DLL must sit next to your executable (Vigil's own examples and tests copy it automatically).
-- **Compile-time log level.** Define `VIGIL_ACTIVE_LOG_LEVEL` to strip `VIGIL_LOG_*` calls below a severity at compile time: `0` Trace, `1` Debug, `2` Info, `3` Warn, `4` Error, `5` Critical, `6` Off. Example: `target_compile_definitions(my_app PRIVATE VIGIL_ACTIVE_LOG_LEVEL=2)`. The default keeps everything.
-- **C++ standard.** Vigil requires C++17 and sets that as the minimum for its own target. Your code picks its own standard, for example `-DCMAKE_CXX_STANDARD=20`.
-
-Example configure command:
-
-```bash
-cmake -S . -B build \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DVIGIL_BUILD_TESTS=OFF \
-  -DVIGIL_BUILD_EXAMPLES=OFF
-```
-
-## Presets
-
-`CMakePresets.json` provides ready-made configurations. List them with `cmake --list-presets`.
-
-Preset names follow `<platform>-<family>`, where the platform is `windows-vs`, `windows-ninja`, `linux`, or `macos`.
-
-| Family            | Use it for                                                               |
-| :---------------- | :----------------------------------------------------------------------- |
-| `dev`             | Day-to-day work: unit tests, examples, assertions, scoped logging.       |
-| `ci`              | Same as `dev` with warnings as errors (and clang-tidy on Ninja presets). |
-| `package-static`  | Install target with system `fmt`, static library, no tests.              |
-| `package-shared`  | Install target with system `fmt`, shared library, no tests.              |
-| `consumer-full`   | Consumer and crash tests against an installed package.                   |
-| `consumer-source` | Consumer and crash tests without the `find_package` test.                |
-
-`dev`, `ci`, and the `consumer-*` families also have `-debug` and `-release` build and test presets. For example:
+| Family            | Purpose                                                                                                          |
+| :---------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `dev`             | Day-to-day development: unit tests, examples, assertions, and scoped logging enabled.                            |
+| `ci`              | Same as `dev`, with warnings as errors (plus `clang-tidy` on Ninja presets).                                     |
+| `package-static`  | Install configuration with system `fmt`, static library, and no tests or examples.                               |
+| `package-shared`  | Install configuration with system `fmt`, shared library, and no tests or examples.                               |
+| `consumer-full`   | Runs consumer (`find_package`, `FetchContent`, `add_subdirectory`) and crash tests against an installed package. |
+| `consumer-source` | Runs consumer and crash tests from source without the `find_package` test.                                       |
 
 ```bash
 cmake --preset linux-dev
@@ -195,54 +164,15 @@ cmake --build --preset linux-dev-debug
 ctest --preset linux-dev-debug
 ```
 
-Notes:
-
-- `windows-vs-*` presets use the Visual Studio generator. `windows-ninja-*` presets use Ninja Multi-Config with `cl`, so run them from a Visual Studio Developer shell.
-- Build output goes to `build/<preset>` and installs to `install/<preset>`.
-- `base` and the other `cfg-*`, `link-*`, and `plat-*` presets are hidden building blocks.
+`windows-ninja-*` presets invoke `cl` via `Ninja Multi-Config` and must be run from a Visual Studio Developer shell. Build outputs go to `build/<preset>` and installs to `install/<preset>`.
 
 ## Troubleshooting
 
-### CMake cannot find `VigilConfig.cmake`
-
-Pass the install prefix: `-DCMAKE_PREFIX_PATH=/path/to/install`. On Windows with vcpkg also pass the vcpkg toolchain file so `fmt` is found.
-
-### `find_package(Vigil)` fails on `fmt`
-
-The installed package depends on `fmt` and looks for it with `find_dependency(fmt CONFIG)`. Install `fmt` and make sure its prefix is part of `CMAKE_PREFIX_PATH` (or use the vcpkg toolchain file).
-
-### Warning: `VIGIL_USE_SYSTEM_FMT=OFF is incompatible with VIGIL_INSTALL=ON`
-
-Expected. Install builds require a system `fmt`, and Vigil forces the option on. See [Option 3](#option-3-installed-package).
-
-### Macro errors on MSVC (`__VA_OPT__`, variadic macros)
-
-Vigil's macros need the conformant preprocessor. Linking `vigil::vigil` adds `/Zc:preprocessor` automatically. If you do not use the CMake target (for example with pkg-config), add `/Zc:preprocessor` yourself.
-
-### Stack traces show addresses but no file or line
-
-Symbol information is missing from your binary. Compile with debug info (`-g` on GCC and Clang, a PDB on MSVC). On POSIX, `libbacktrace` reads DWARF from the executable itself. Stripped release builds only produce raw addresses or function names.
-
-### Assertions or scoped logging do nothing in my Release build
-
-They are only enabled when `VIGIL_ENABLE_ASSERTS` and `VIGIL_ENABLE_SCOPED_LOG` are on. Enable them explicitly if you want them in Release.
-
-### Nothing is logged, and I see a warning on stderr
-
-Logging was used before `LogSystem::Init()` or after `Shutdown()`. In builds with assertions enabled this is an assertion failure instead. See the [User guide](user-guide.md#before-init-and-after-shutdown).
-
-### Unicode characters look broken in the Windows console
-
-Call `vigil::EnableUTF8Console()` once at startup, before any console I/O.
-
-### `libbacktrace` fails to build on Linux or macOS
-
-The vendored copy is built with `/bin/sh configure` and `make`. Make sure a shell, `make`, and a C compiler are available. The build log is printed when it fails. As a last resort, configure with `-DVIGIL_ENABLE_STACK_TRACE=OFF`.
-
-### Crash or consumer tests fail with an empty build configuration
-
-These tests pass `CMAKE_BUILD_TYPE` to `ctest --build-and-test`, and multi-config generators leave it empty. For these suites configure a single-config generator with an explicit build type, as CI does:
-
-```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVIGIL_CRASH_TESTS=ON
-```
+- **CMake cannot find `VigilConfig.cmake`:** Pass `-DCMAKE_PREFIX_PATH=/path/to/install` (and `-DCMAKE_TOOLCHAIN_FILE=...` if using vcpkg).
+- **`find_package(Vigil)` fails to locate `fmt`:** Ensure `fmt` is installed and visible in `CMAKE_PREFIX_PATH`.
+- **Fatal error: `VIGIL_INSTALL=ON requires VIGIL_USE_SYSTEM_FMT=ON`:** Installing Vigil requires a system `fmt` library because `fmt` headers are included by Vigil's public headers. Enable `-DVIGIL_USE_SYSTEM_FMT=ON` or use one of the `*-package-*` presets.
+- **Preprocessor errors on MSVC (`__VA_OPT__`):** Link against `vigil::vigil` via CMake, or add `/Zc:preprocessor` manually if using `pkg-config`.
+- **Stack traces show addresses without file or line numbers:** Compile with debug symbols (`-g` on GCC/Clang, or generate a `.pdb` on MSVC). Stripped binaries only resolve exported symbols or raw addresses.
+- **Nothing is logged and `stderr` prints a warning:** Logging was called before `LogSystem::Init()` or after `Shutdown()`. In Debug builds, this triggers an assertion failure. See [Quickstart](guide/quickstart.md).
+- **Broken Unicode characters on Windows:** Call `vigil::EnableUTF8Console()` before writing to `stdout`. See [Utilities](guide/utilities.md).
+- **Running crash or consumer tests without presets:** When configuring manually with a multi-config generator, pass the configuration explicitly when running CTest (e.g., `ctest --test-dir build -C Release -L crash`), or use the `*-consumer-*` presets directly.
