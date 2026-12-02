@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 //   _    __ __ _____ ___ __
-//  | |  / / _/ ____/ _/ /
+//  | |  / /  _/ ____/  _/ /
 //  | | / // // / __ / // /     Logging and Diagnostics for C++
 //  | |/ // // /_/ // // /___   https://github.com/DMsuDev/vigil
 //  |___/___/\____/___/_____/
@@ -9,29 +9,21 @@
 //  See LICENSE file in the project root for full license text.
 // -----------------------------------------------------------------------------
 
-#include "vigil/vigil.h"
+#include "common/example_common.h"
 
 #include <iostream>
-#include <vector>
 #include <string>
+#include <string_view>
+#include <vector>
 
-// ============================================================================
-// Example Initialization Macro
-// ============================================================================
+// Lifecycle hooks: observe messages, level changes, flushes and shutdown
+// without changing the logging pipeline.
 
-#define VIGIL_EXAMPLE_INIT(name)                      \
-    do {                                              \
-        vigil::LogSystemConfig config;                \
-        config.Name = (name);                         \
-        config.LogDir = "logs/hooks";                  \
-        config.ConsoleLevel = vigil::LogLevel::Trace; \
-        vigil::LogSystem::Init(config);               \
-    } while (false)
-
-
-// Simulates an in-app console that receives log messages (e.g. a game editor).
 namespace {
 
+constexpr const char* kLogDir = "logs/hooks";
+
+/// Stands in for an in-app console (e.g. a game editor panel).
 struct AppConsole
 {
     struct Entry {
@@ -44,32 +36,149 @@ struct AppConsole
 
     void Push(const vigil::LogMessageEvent& e)
     {
-        Entries.push_back({ e.Level, std::string(e.Message), std::string(e.LoggerName) });
-        std::cout << "[AppConsole] [" << vigil::ToString(e.Level) << "] "
-                  << "[" << e.LoggerName << "] " << e.Message << "\n";
-    }
-
-    void Print() const
-    {
-        std::cout << "\n--- AppConsole captured " << Entries.size() << " entries ---\n";
-        for (const auto& entry : Entries)
-        {
-            std::cout << "  [" << vigil::ToString(entry.Level) << "] "
-                      << entry.Message << "\n";
-        }
+        Entries.push_back({ e.Level, e.Message, e.LoggerName });
+        std::cout << "[AppConsole] [" << vigil::ToString(e.Level) << "] ["
+                  << e.LoggerName << "] " << e.Message << '\n';
     }
 };
+
+/// Logger names in events are empty for global changes.
+std::string Where(std::string_view name)
+{
+    return name.empty() ? std::string{"all loggers"} : "'" + std::string{name} + "'";
+}
 
 } // namespace
 
 // ============================================================================
-// Demos
+// Demo 1: SetHooks (all hooks at once)
 // ============================================================================
 
-static void Demo_SetHooks();
-static void Demo_IndividualSetters();
-static void Demo_ClearHooks();
-static void Demo_NamedLoggerLevelChange();
+static void Demo_SetHooks()
+{
+    example::Section("Demo 1: SetHooks");
+
+    AppConsole console; // declared first: it must outlive the hooks
+    example::LogSession session("HooksDemo", kLogDir);
+
+    vigil::LogHooks hooks;
+    hooks.OnMessage = [&console](const vigil::LogMessageEvent& e) { console.Push(e); };
+    hooks.OnLevelChange = [](const vigil::LevelChangeEvent& e)
+    {
+        std::cout << "[Hook] Level of " << Where(e.LoggerName) << ": "
+                  << vigil::ToString(e.OldLevel) << " -> " << vigil::ToString(e.NewLevel) << '\n';
+    };
+    hooks.OnFlush = [](const vigil::FlushEvent& e)
+    {
+        std::cout << "[Hook] Flushed " << Where(e.LoggerName) << '\n';
+    };
+    hooks.OnShutdown = [] { std::cout << "[Hook] Shutting down\n"; };
+
+    vigil::LogSystem::SetHooks(hooks);
+
+    // Loggers created before or after the hooks are both observed.
+    VIGIL_LOG_INFO("Application started");
+    auto& net = vigil::LogSystem::Create("Network");
+    net.Warn("Packet loss detected: {}%", 12);
+
+    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Warn);
+    VIGIL_LOG_INFO("Filtered out: no OnMessage event");
+    VIGIL_LOG_ERROR("Failed to load asset: {}", "texture.png");
+
+    vigil::LogSystem::FlushAll(); // one OnFlush event per logger
+
+    std::cout << "AppConsole captured " << console.Entries.size() << " entries\n";
+}
+
+// ============================================================================
+// Demo 2: Individual setters and ClearHooks
+// ============================================================================
+
+static void Demo_IndividualSetters()
+{
+    example::Section("Demo 2: Individual setters");
+    example::LogSession session("SettersDemo", kLogDir);
+
+    // Register only what you need.
+    vigil::LogSystem::SetOnMessage([](const vigil::LogMessageEvent& e)
+    {
+        if (e.Level >= vigil::LogLevel::Error)
+            std::cout << "[ALERT] " << e.LoggerName << ": " << e.Message << '\n';
+    });
+
+    VIGIL_LOG_WARN("Warning: no alert");
+    VIGIL_LOG_ERROR("Error: alert");
+
+    // Setting a hook again replaces it.
+    vigil::LogSystem::SetOnMessage([](const vigil::LogMessageEvent& e)
+    {
+        std::cout << "[Replaced] " << vigil::ToString(e.Level) << ": " << e.Message << '\n';
+    });
+    VIGIL_LOG_INFO("Seen by the new callback");
+
+    // nullptr clears one hook; ClearHooks() clears all of them.
+    vigil::LogSystem::SetOnMessage(nullptr);
+    VIGIL_LOG_INFO("No callback: only the sinks see this");
+
+    vigil::LogSystem::SetOnMessage([](const vigil::LogMessageEvent&) { std::cout << "[Never] \n"; });
+    vigil::LogSystem::ClearHooks();
+    VIGIL_LOG_INFO("Hooks cleared: nothing observes this either");
+}
+
+// ============================================================================
+// Demo 3: Level change events
+// ============================================================================
+
+static void Demo_LevelChanges()
+{
+    example::Section("Demo 3: Level change events");
+    example::LogSession session("LevelDemo", kLogDir);
+
+    vigil::LogSystem::SetOnLevelChange([](const vigil::LevelChangeEvent& e)
+    {
+        std::cout << "[Hook] Level of " << Where(e.LoggerName) << ": "
+                  << vigil::ToString(e.OldLevel) << " -> " << vigil::ToString(e.NewLevel) << '\n';
+    });
+
+    auto& physics = vigil::LogSystem::Create("Physics");
+    vigil::LogSystem::Create("Renderer");
+
+    physics.SetLevel(vigil::LogLevel::Debug);                         // through the logger
+    vigil::LogSystem::SetLevel("Renderer", vigil::LogLevel::Error);   // through the system
+    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Warn);          // one event, empty name
+}
+
+// ============================================================================
+// Demo 4: Reacting to messages
+// ============================================================================
+
+static void Demo_ReactiveVerbosity()
+{
+    example::Section("Demo 4: Reacting to messages");
+    example::LogSession session("ReactiveDemo", kLogDir);
+
+    auto& logger = vigil::LogSystem::Main();
+    logger.SetLevel(vigil::LogLevel::Warn);
+
+    vigil::LogSystem::SetOnLevelChange([](const vigil::LevelChangeEvent&)
+    {
+        std::cout << "[Hook] OnLevelChange fired\n";
+    });
+
+    // OnMessage runs inside the sink lock: it must be fast and must not call LogSystem.
+    // Logger::SetLevel() is the one allowed exception; it applies silently.
+    vigil::LogSystem::SetOnMessage([&logger](const vigil::LogMessageEvent& e)
+    {
+        if (e.Level >= vigil::LogLevel::Error && logger.GetLevel() != vigil::LogLevel::Trace)
+            logger.SetLevel(vigil::LogLevel::Trace);
+    });
+
+    VIGIL_LOG_DEBUG("Hidden: the logger is at Warn.");
+    VIGIL_LOG_ERROR("Something broke: verbosity is raised from the hook.");
+    VIGIL_LOG_DEBUG("Visible now. OnLevelChange did not fire for that change.");
+
+    logger.SetLevel(vigil::LogLevel::Info); // outside OnMessage: reported as usual
+}
 
 // ============================================================================
 // Entry point
@@ -77,183 +186,13 @@ static void Demo_NamedLoggerLevelChange();
 
 int main()
 {
-    std::cout << "==========================================\n";
-    std::cout << "       Vigil LogSystem Hooks Examples     \n";
-    std::cout << "==========================================\n";
+    example::Banner("Vigil LogSystem Hooks Examples");
+    example::EnableUnicode();
 
     Demo_SetHooks();
     Demo_IndividualSetters();
-    Demo_ClearHooks();
-    Demo_NamedLoggerLevelChange();
+    Demo_LevelChanges();
+    Demo_ReactiveVerbosity();
 
     return 0;
-}
-
-// ============================================================================
-// Demo 1: SetHooks (All-in-one registration)
-// ============================================================================
-
-static void Demo_SetHooks()
-{
-    std::cout << "\n--- Demo 1: SetHooks (All at once) ---\n";
-
-    if (!vigil::EnableUTF8Console())
-        std::cerr << "Failed to enable UTF-8 console\n";
-
-    AppConsole console;
-
-    VIGIL_EXAMPLE_INIT("HooksDemo");
-
-    vigil::LogHooks hooks;
-
-    hooks.OnMessage = [&console](const vigil::LogMessageEvent& e)
-    {
-        console.Push(e);
-    };
-
-    hooks.OnLevelChange = [](const vigil::LevelChangeEvent& e)
-    {
-        std::cout << "[Hook] Level changed"
-                << (e.LoggerName.empty() ? " globally" : " on '" + std::string(e.LoggerName) + "'")
-                << ": " << vigil::ToString(e.OldLevel)
-                << " -> " << vigil::ToString(e.NewLevel) << "\n";
-    };
-
-    hooks.OnFlush = [](const vigil::FlushEvent& e)
-    {
-        std::cout << "[Hook] Flush triggered"
-                << (e.LoggerName.empty() ? " (all loggers)" : " on '" + std::string(e.LoggerName) + "'")
-                << "\n";
-    };
-
-    hooks.OnShutdown = []
-    {
-        std::cout << "\n[Hook] LogSystem shutting down\n";
-    };
-
-    vigil::LogSystem::SetHooks(hooks);
-
-    // Basic logging — OnMessage should fire for each
-    VIGIL_LOG_INFO("Application started");
-    VIGIL_LOG_WARN("Low memory warning: {} MB remaining", 128);
-    VIGIL_LOG_ERROR("Failed to load asset: {}", "texture_diffuse.png");
-
-    // Named logger — OnMessage should still fire
-    auto& net = vigil::LogSystem::Create("Network");
-    net.Info("Connected to server");
-    net.Warn("Packet loss detected: {}%", 12);
-    VIGIL_LOG_NAMED("Network", vigil::LogLevel::Info, "Named logger message");
-
-    // Level change — OnLevelChange should fire
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Warn);
-
-    // These should be filtered out (below Warn)
-    VIGIL_LOG_INFO("This should NOT appear");
-    VIGIL_LOG_DEBUG("This should NOT appear either");
-
-    // These should pass through
-    VIGIL_LOG_WARN("This should appear");
-    VIGIL_LOG_ERROR("This should appear too");
-
-    // Flush — OnFlush should fire
-    vigil::LogSystem::FlushAll();
-
-    console.Print();
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 2: Individual Setters
-// ============================================================================
-
-static void Demo_IndividualSetters()
-{
-    std::cout << "\n--- Demo 2: Individual Setters ---\n";
-
-    VIGIL_EXAMPLE_INIT("IndividualDemo");
-
-    vigil::Info("Vigil Individual Setters Demo v{}!", VIGIL_VERSION_FULL);
-
-    // Register only what you need
-    vigil::LogSystem::SetOnMessage([](const vigil::LogMessageEvent& e) {
-        if (e.Level >= vigil::LogLevel::Error)
-            std::cout << "[ALERT] Critical message from '" << e.LoggerName << "': " << e.Message << "\n";
-    });
-
-    VIGIL_LOG_INFO("This is info — no alert");
-    VIGIL_LOG_WARN("This is a warning — no alert");
-    VIGIL_LOG_ERROR("This is an error — ALERT should fire");
-    VIGIL_LOG_CRITICAL("This is critical — ALERT should fire");
-
-    // Replace OnMessage mid-run — now capture everything
-    vigil::LogSystem::SetOnMessage([](const vigil::LogMessageEvent& e) {
-        std::cout << "[NewCallback] " << vigil::ToString(e.Level) << ": " << e.Message << "\n";
-    });
-
-    VIGIL_LOG_INFO("Now captured by the new callback");
-    VIGIL_LOG_WARN("This too");
-
-    // Clear only OnMessage
-    vigil::LogSystem::SetOnMessage(nullptr);
-
-    VIGIL_LOG_INFO("This fires no callback — silently logged to file only");
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 3: ClearHooks
-// ============================================================================
-
-static void Demo_ClearHooks()
-{
-    std::cout << "\n--- Demo 3: ClearHooks ---\n";
-
-    VIGIL_EXAMPLE_INIT("ClearDemo");
-
-    vigil::LogSystem::SetOnMessage([](const vigil::LogMessageEvent& e) {
-        std::cout << "[Before clear] " << e.Message << "\n";
-    });
-
-    VIGIL_LOG_INFO("Hook active — this should print");
-    VIGIL_LOG_WARN("Hook active — this should print too");
-
-    vigil::LogSystem::ClearHooks();
-
-    VIGIL_LOG_INFO("Hook cleared — no callback output");
-    VIGIL_LOG_ERROR("Hook cleared — no callback output");
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 4: Named Logger Level Change
-// ============================================================================
-
-static void Demo_NamedLoggerLevelChange()
-{
-    std::cout << "\n--- Demo 4: Named Logger Level Change ---\n";
-
-    VIGIL_EXAMPLE_INIT("NamedLevelDemo");
-
-    vigil::LogSystem::SetOnLevelChange([](const vigil::LevelChangeEvent& e) {
-        if (e.LoggerName.empty())
-            std::cout << "[Hook] Global level: "
-                      << vigil::ToString(e.OldLevel) << " -> " << vigil::ToString(e.NewLevel) << "\n";
-        else
-            std::cout << "[Hook] Logger '" << e.LoggerName << "' level: "
-                      << vigil::ToString(e.OldLevel) << " -> " << vigil::ToString(e.NewLevel) << "\n";
-    });
-
-    vigil::LogSystem::Create("Physics");
-    vigil::LogSystem::Create("Renderer");
-
-    // Per-logger change
-    vigil::LogSystem::SetLevel("Physics",  vigil::LogLevel::Debug);
-    vigil::LogSystem::SetLevel("Renderer", vigil::LogLevel::Error);
-
-    // Global change — fires once with empty LoggerName
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Warn);
-
-    vigil::LogSystem::Shutdown();
 }

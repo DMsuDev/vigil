@@ -19,7 +19,11 @@
 
 #include "vigil/assert.h"
 
+#include <cstdint>
+#include <filesystem>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 // Internal guard to ensure the logging system is initialized before proceeding.
@@ -36,19 +40,6 @@
  * Provides thread-safe access to a centralized main logger and to dynamically
  * created named loggers. By default, all loggers share the same sink
  * configuration unless explicitly customized.
- *
- * ### Example
- *
- * @code{.cpp}
- * vigil::LogSystem::Init({
- *     .Name = "Editor",
- * });
- *
- * VIGIL_LOG_INFO("Application initialized successfully");
- *
- * auto& netLogger = vigil::LogSystem::Create("Network");
- * VIGIL_LOG_NAMED("Network", vigil::LogLevel::Warn, "Connection retry attempt #{}", attempt);
- * @endcode
  */
 
 namespace vigil {
@@ -65,67 +56,59 @@ enum class FileCreationMode {
     Lazy,      ///< Create the file when the first message reaches it.
 };
 
-struct LogSystemConfig
+/// @brief Describes one log file output.
+struct FileSinkConfig
 {
-    /// @brief Name assigned to the main logger.
-    std::string Name = "Main";
+    /// @brief File path. Relative paths are resolved against LogSystemConfig::LogDir;
+    /// absolute paths ignore it. If empty, defaults to `<logger name>.log`.
+    std::filesystem::path Path;
 
-    /// @brief Directory where log files are written.
-    /// Created automatically if it does not exist.
-    /// Combined with @ref LogFile to form the final path: `LogDir / LogFile`.
-    /// If empty, log files are written to the current working directory.
-    std::string LogDir;
+    /// @brief `Append` keeps previous content (rotating, 10 MiB x 5 files).
+    /// `Truncate` clears the file on open and does not rotate.
+    FileOpenMode Mode = FileOpenMode::Append;
 
-    /// @brief Path to the main log file. Defaults to `Name + ".log"` if left empty.
-    std::string LogFile;
+    /// @brief When the file is created on disk.
+    FileCreationMode Creation = FileCreationMode::Lazy;
 
-    /// @brief Minimum severity threshold required for messages to be printed to the console.
-    std::optional<LogLevel> ConsoleLevel;
-
-    /// @brief Enables asynchronous logging using a background thread pool to minimize call-site latency.
-    bool Async = false;
-
-    /// @brief Size of the internal queue used for asynchronous logging.
-    uint32_t AsyncQueueSize = 8192;
-
-    /// @brief When the main log file is created. Defaults to Immediate.
-    FileCreationMode FileCreation = FileCreationMode::Immediate;
+    /// @brief Minimum severity written to this file.
+    LogLevel Level = LogLevel::Trace;
 };
 
-struct LogConfig
+/// @brief Configuration of a single logger, used for both the main logger and named ones.
+struct LoggerConfig
 {
-    /// @brief Name assigned to the logger.
-    std::string Name = "New";
+    /// @brief Logger name. Required for named loggers; empty means "Main" for the main logger.
+    std::string Name;
 
-    /// @brief Directory where the log file is written.
-    /// Created automatically if it does not exist.
-    /// Combined with @ref LogFile to form the final path: `LogDir / LogFile`.
-    /// If empty, inherits the directory configured in @ref LogSystemConfig, or
-    /// falls back to the current working directory.
-    std::string LogDir;
+    /// @brief Initial minimum severity of the logger.
+    LogLevel Level = LogLevel::Trace;
 
-    /// @brief Path to the output log file. Defaults to `Name + ".log"` if left empty.
-    std::string LogFile;
+    /// @brief Dedicated file output. If unset, the logger shares the main file sink.
+    /// For the main logger, this configures that shared sink.
+    std::optional<FileSinkConfig> File;
 
-    /// @brief File opening mode (`Append` to retain prior contents, `Truncate` to overwrite).
-    FileOpenMode FileMode = FileOpenMode::Append;
-
-    /// @brief When this logger's file is created. Inherits the global setting when unset.
-    std::optional<FileCreationMode> FileCreation;
-
-    /// @brief Minimum severity threshold required for messages to be written to the log file.
-    std::optional<LogLevel> FileLevel;
-
-    /// @brief Overrides @ref LogSystemConfig::Async for this logger.
-    /// Left unset, the logger inherits the global asynchronous setting.
+    /// @brief Overrides LogSystemConfig::Async. Unset inherits the global setting.
     std::optional<bool> Async;
+};
 
-    /// @brief Overrides @ref LogSystemConfig::AsyncQueueSize for this logger.
-    ///
-    /// Only takes effect the first time the shared background thread pool is
-    /// created; spdlog uses a single thread pool for all async loggers, so this
-    /// is ignored once that pool already exists.
-    std::optional<uint32_t> AsyncQueueSize;
+/// @brief Process-wide settings plus the main logger's configuration.
+struct LogSystemConfig
+{
+    /// @brief Main logger configuration.
+    LoggerConfig Main;
+
+    /// @brief Base directory for relative log file paths. Empty means the current directory.
+    std::filesystem::path LogDir;
+
+    /// @brief Minimum severity printed to the shared console sink.
+    /// Defaults to Trace in Debug builds and Info otherwise.
+    std::optional<LogLevel> ConsoleLevel;
+
+    /// @brief Default asynchronous setting for all loggers.
+    bool Async = false;
+
+    /// @brief Capacity of the single shared asynchronous queue.
+    uint32_t AsyncQueueSize = 8192;
 };
 
 /**
@@ -224,36 +207,33 @@ public:
     // ============================================================ //
 
     /**
-     * @brief Returns the named logger associated with @p name, creating it on
-     *        first use if necessary.
+     * @brief Returns the logger identified by @p name, creating it if it does not exist.
      *
-     * If a logger with @p name already exists, the cached instance is returned.
-     * Otherwise, a new logger is created sharing the main logger's file sink.
+     * All loggers share the main file sink and console sink.
      *
-     * @param name Unique identifier for this logger.
+     * @param name Unique, non-empty identifier for this logger.
      *
      * @return Reference to the existing or newly created logger.
+     *
      * @throws std::logic_error if called before @ref Init.
+     * @throws std::invalid_argument if @p name is empty.
      */
     static Logger& Create(std::string_view name);
 
     /**
-     * @brief Creates or retrieves a named logger using an explicit configuration.
+     * @brief Returns the logger identified by @c config.Name, creating it if it does not exist.
      *
-     * Unlike the simpler @ref LogSystem::Create overload, this version allows per-logger
-     * customization of file mode, sink severity levels, asynchronous behavior,
-     * and other configuration options.
+     * If a logger with the same name already exists, it is returned and
+     * @p config is ignored.
      *
-     * If a logger with the same name already exists, the existing instance is
-     * returned.
+     * @param config Configuration used to create or retrieve the logger.
      *
-     * @param config Full configuration options applied to the named logger.
-     *
-     * @return Reference to the requested @ref Logger instance.
+     * @return Reference to the existing or newly created logger.
      *
      * @throws std::logic_error if called before @ref Init.
+     * @throws std::invalid_argument if @c config.Name is empty.
      */
-    static Logger& Create(const LogConfig& config);
+    static Logger& Create(const LoggerConfig& config);
 
     /**
      * @brief Removes a named logger from the registry, releasing its sinks.
@@ -387,6 +367,7 @@ public:
     static void Flush(std::string_view name);
 };
 
+/// @cond INTERNAL
 namespace detail {
 
     /// @internal Emits a warning if the logging system is not initialized.

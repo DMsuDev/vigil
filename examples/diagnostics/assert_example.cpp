@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 //   _    __ __ _____ ___ __
-//  | |  / / _/ ____/ _/ /
+//  | |  / /  _/ ____/  _/ /
 //  | | / // // / __ / // /     Logging and Diagnostics for C++
 //  | |/ // // /_/ // // /___   https://github.com/DMsuDev/vigil
 //  |___/___/\____/___/_____/
@@ -9,340 +9,232 @@
 //  See LICENSE file in the project root for full license text.
 // -----------------------------------------------------------------------------
 
-#include "vigil/vigil.h"
+#include "common/example_common.h"
 
-#include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <string>
+#include <string_view>
 #include <vector>
 
-// Demonstrates Vigil's assertion macros: VIGIL_ASSERT, VIGIL_VERIFY,
-// VIGIL_ASSERT_NOT_NULL, VIGIL_ASSERT_IN_RANGE, and VIGIL_UNREACHABLE_ASSERT.
+// Assertion macros: VIGIL_ASSERT, VIGIL_ASSERT_MSG, VIGIL_VERIFY,
+// VIGIL_ASSERT_NOT_NULL, VIGIL_ASSERT_IN_RANGE and VIGIL_UNREACHABLE_ASSERT.
 //
-// Safe cases run by default; failure cases must be requested explicitly and
-// will abort the process by design — do not combine them with other flags.
+// Safe demos run by default. Failure cases abort the process by design, so
+// request them one at a time. Requires -DVIGIL_ENABLE_ASSERTS=ON (the default in Debug).
+
+namespace {
 
 // ============================================================================
-// Safe Demos
+// Safe demos
 // ============================================================================
 
-static void Demo_BasicAssert();
-static void Demo_Verify();
-static void Demo_NullCheck();
-static void Demo_RangeCheck();
-static void Demo_Unreachable();
-
-// ============================================================================
-// Intentional Failure Cases (Abort Process)
-// ============================================================================
-
-static void Fail_BasicAssert();
-static void Fail_NullCheck();
-static void Fail_RangeCheck();
-static void Fail_Unreachable();
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-static void PrintUsage(const char* program);
-
-// ============================================================================
-// Entry Point
-// ============================================================================
-
-int main(int argc, char* argv[])
+double Average(const std::vector<int>& values)
 {
-    std::cout << "==========================================\n";
-    std::cout << "        Vigil Assertion Examples          \n";
-    std::cout << "==========================================\n";
+    VIGIL_ASSERT_MSG(!values.empty(), "Average() needs at least one value");
 
-    if (!vigil::EnableUTF8Console())
-    {
-        std::fprintf(stderr,
-            "[Vigil] Failed to enable UTF-8 console support. "
-            "Unicode output may not display correctly.\n");
-    }
-
-    vigil::LogSystemConfig config;
-    config.Name = "AssertExample";
-    config.LogDir = "logs/asserts";
-    config.ConsoleLevel = vigil::LogLevel::Trace;
-
-    vigil::LogSystem::Init(config);
-
-    vigil::Info("Vigil Assertion Example v{}!", VIGIL_VERSION_FULL);
-
-#if !defined(VIGIL_ENABLE_ASSERTS)
-    vigil::Warn("Assertions are DISABLED in this build.");
-    vigil::Warn("Rebuild with -DVIGIL_ENABLE_ASSERTS=ON to activate them.");
-#endif
-
-    vigil::Info("");
-
-    const std::string appName = std::filesystem::path(argv[0]).filename().string();
-    const std::vector<const char*> args(argv + 1, argv + argc);
-
-    // -------------------------------------------------------------------------
-    // Help
-    // -------------------------------------------------------------------------
-
-    if (args.size() == 1 &&
-        (std::strcmp(args[0], "--help") == 0 || std::strcmp(args[0], "-h") == 0))
-    {
-        PrintUsage(appName.c_str());
-        vigil::LogSystem::Shutdown();
-        return 0;
-    }
-
-    // -------------------------------------------------------------------------
-    // Dispatch Table
-    // -------------------------------------------------------------------------
-
-    using Fn = void(*)();
-
-    struct Entry
-    {
-        const char* flag;
-        Fn          fn;
-        bool        terminal; // true = aborts the process by design
-    };
-
-    const Entry entries[] = {
-        { "--basic",            Demo_BasicAssert,  false },
-        { "--verify",           Demo_Verify,       false },
-        { "--null",             Demo_NullCheck,    false },
-        { "--range",            Demo_RangeCheck,   false },
-        { "--unreachable",      Demo_Unreachable,  false },
-        { "--fail-basic",       Fail_BasicAssert,  true  },
-        { "--fail-null",        Fail_NullCheck,    true  },
-        { "--fail-range",       Fail_RangeCheck,   true  },
-        { "--fail-unreachable", Fail_Unreachable,  true  },
-    };
-
-    // -------------------------------------------------------------------------
-    // Default: Run all safe cases
-    // -------------------------------------------------------------------------
-
-    if (args.empty() || (args.size() == 1 && std::strcmp(args[0], "--all") == 0))
-    {
-        vigil::Info("Running all safe cases...");
-        vigil::Info("");
-
-        for (const auto& e : entries)
-        {
-            if (!e.terminal)
-            {
-                e.fn();
-                vigil::Info("");
-            }
-        }
-
-        vigil::Info("All safe cases completed successfully.");
-        vigil::LogSystem::Shutdown();
-        return 0;
-    }
-
-    // -------------------------------------------------------------------------
-    // Explicit Flags
-    // -------------------------------------------------------------------------
-
-    for (const char* arg : args)
-    {
-        bool known = false;
-        for (const auto& e : entries)
-            if (std::strcmp(arg, e.flag) == 0) { known = true; break; }
-
-        if (!known)
-        {
-            vigil::Error("Unknown option: '{}'.", arg);
-            vigil::Info("");
-            PrintUsage(appName.c_str());
-            vigil::LogSystem::Shutdown();
-            return 1;
-        }
-    }
-
-    bool hasTerminal = false;
-    for (const char* arg : args)
-        for (const auto& e : entries)
-            if (std::strcmp(arg, e.flag) == 0 && e.terminal) { hasTerminal = true; break; }
-
-    if (hasTerminal && args.size() > 1)
-    {
-        vigil::Warn("A failure case was combined with other flags.");
-        vigil::Warn("The process will abort on the first failure — subsequent flags will not run.");
-        vigil::Info("");
-    }
-
-    for (const char* arg : args)
-    {
-        for (const auto& e : entries)
-        {
-            if (std::strcmp(arg, e.flag) == 0)
-            {
-                e.fn();
-                if (!e.terminal) vigil::Info("");
-                break;
-            }
-        }
-    }
-
-    vigil::LogSystem::Shutdown();
-    return 0;
+    double sum = 0;
+    for (int v : values) sum += v;
+    return sum / static_cast<double>(values.size());
 }
 
-// ============================================================================
-// Demo 1: Basic Assert
-// ============================================================================
-
-static void Demo_BasicAssert()
+void Demo_Basic()
 {
-    std::cout << "\n--- Demo 1: Basic Assertions ---\n";
-
-    VIGIL_ASSERT_MSG(true, "Unconditional pass.");
+    example::Section("Basic assertions");
 
     int x = 42;
-    VIGIL_ASSERT_MSG(x == 42, "Expected x == 42, got {}", x);
     VIGIL_ASSERT(x > 0);
+    VIGIL_ASSERT_MSG(x == 42, "Expected 42, got {}", x);
 
-    vigil::Info("All basic assertions passed (x = {}).", x);
+    vigil::Info("Average = {}", Average({ 1, 2, 3, 4 }));
 }
 
-// ============================================================================
-// Demo 2: Verify
-// ============================================================================
-
-static void Demo_Verify()
+void Demo_Verify()
 {
-    std::cout << "\n--- Demo 2: VIGIL_VERIFY ---\n";
-    vigil::Info("Unlike VIGIL_ASSERT, the expression is ALWAYS evaluated,");
-    vigil::Info("even when assertions are compiled out.");
+    example::Section("VIGIL_VERIFY");
 
+    // VIGIL_ASSERT removes its expression when assertions are off. VIGIL_VERIFY always runs it.
     int counter = 0;
-    auto increment = [&counter]() { ++counter; return true; };
+    auto increment = [&counter] { ++counter; return true; };
 
-    VIGIL_VERIFY_MSG(increment(), "Side effect must execute.");
-    VIGIL_ASSERT_MSG(counter == 1,
-        "counter should be 1 after VIGIL_VERIFY, got {}", counter);
+    VIGIL_VERIFY_MSG(increment(), "The side effect must run");
+    VIGIL_ASSERT_MSG(counter == 1, "counter should be 1, got {}", counter);
 
-    vigil::Info("Side effect confirmed: counter = {}.", counter);
+    vigil::Info("Side effect executed: counter = {}.", counter);
 }
 
-// ============================================================================
-// Demo 3: Null Check
-// ============================================================================
-
-static void Demo_NullCheck()
+void Demo_NullCheck()
 {
-    std::cout << "\n--- Demo 3: Null Pointer Checks ---\n";
+    example::Section("VIGIL_ASSERT_NOT_NULL");
 
-    int  value  = 100;
-    int* valid  = &value;
-    int* null_p = nullptr;
+    int  value = 100;
+    int* ptr   = &value;
+    VIGIL_ASSERT_NOT_NULL(ptr);
 
-    VIGIL_ASSERT_NOT_NULL(valid);
-    VIGIL_ASSERT_MSG(*valid == 100,
-        "Dereferenced value should be 100, got {}", *valid);
-
-    VIGIL_ASSERT_MSG(null_p == nullptr, "Null pointer correctly identified.");
-
-    vigil::Info("Pointer checks passed (value = {}).", *valid);
+    vigil::Info("Pointer is valid (value = {}).", *ptr);
 }
 
-// ============================================================================
-// Demo 4: Range Check
-// ============================================================================
-
-static void Demo_RangeCheck()
+void Demo_RangeCheck()
 {
-    std::cout << "\n--- Demo 4: Range Validation ---\n";
+    example::Section("VIGIL_ASSERT_IN_RANGE");
 
     int    age   = 25;
     double temp  = 22.5;
-    int    index = 5;
+    VIGIL_ASSERT_IN_RANGE(age,   0,     120);   // bounds are inclusive
+    VIGIL_ASSERT_IN_RANGE(temp, -50.0,  50.0);
 
-    VIGIL_ASSERT_IN_RANGE(age,   0,    120);
-    VIGIL_ASSERT_IN_RANGE(temp, -50.0, 50.0);
-    VIGIL_ASSERT_IN_RANGE(index, 0,    9);
-
-    vigil::Info("All ranges valid (age={}, temp={:.1f}, index={}).",
-        age, temp, index);
+    vigil::Info("age = {}, temp = {:.1f}: both in range.", age, temp);
 }
 
-// ============================================================================
-// Demo 5: Unreachable
-// ============================================================================
+enum class State { Starting, Running, Stopped };
 
-static void Demo_Unreachable()
+const char* Describe(State state)
 {
-    std::cout << "\n--- Demo 5: Unreachable Code Detection ---\n";
-    vigil::Info("VIGIL_UNREACHABLE_ASSERT() guards switch default branches.");
-    vigil::Info("Adding a new enum value without a case triggers it at runtime.");
-
-    enum class State { Starting, Running, Stopped };
-    const State state = State::Running;
-
     switch (state)
     {
-        case State::Starting: vigil::Info("State: Starting."); break;
-        case State::Running:  vigil::Info("State: Running.");  break;
-        case State::Stopped:  vigil::Info("State: Stopped.");  break;
+        case State::Starting: return "starting";
+        case State::Running:  return "running";
+        case State::Stopped:  return "stopped";
     }
+    // A new State without a case ends up here instead of falling off the function.
+    VIGIL_UNREACHABLE_ASSERT();
+}
 
-    vigil::Info("No unreachable paths hit for State::Running.");
+void Demo_Unreachable()
+{
+    example::Section("VIGIL_UNREACHABLE_ASSERT");
+    vigil::Info("State: {}.", Describe(State::Running));
 }
 
 // ============================================================================
-// Failure Cases (Abort by Design)
+// Failure cases (abort the process)
 // ============================================================================
 
-static void Fail_BasicAssert()
+void Fail_Basic()
 {
-    vigil::Warn("Triggering intentional failure: basic assertion.");
     int x = 42;
-    VIGIL_ASSERT_MSG(x == 0, "Expected x == 0, but x = {}.", x);
+    VIGIL_ASSERT_MSG(x == 0, "Expected 0, but x = {}", x);
 }
 
-static void Fail_NullCheck()
+void Fail_Verify()
 {
-    vigil::Warn("Triggering intentional failure: null pointer check.");
-    int* p = nullptr;
-    VIGIL_ASSERT_NOT_NULL(p);
+    VIGIL_VERIFY_MSG(false, "A verified condition did not hold");
 }
 
-static void Fail_RangeCheck()
+void Fail_Null()
 {
-    vigil::Warn("Triggering intentional failure: range validation.");
+    int* ptr = nullptr;
+    VIGIL_ASSERT_NOT_NULL(ptr);
+}
+
+void Fail_Range()
+{
     int value = 150;
     VIGIL_ASSERT_IN_RANGE(value, 0, 100);
 }
 
-static void Fail_Unreachable()
+void Fail_Unreachable()
 {
-    vigil::Warn("Triggering intentional failure: unreachable code path.");
     VIGIL_UNREACHABLE_ASSERT();
 }
 
 // ============================================================================
-// Helpers
+// Command line
 // ============================================================================
 
-static void PrintUsage(const char* program)
+struct Entry
 {
-    std::cout << "Usage: " << program << " [option...]\n\n";
+    const char* flag;
+    void      (*run)();
+    bool        aborts;
+    const char* help;
+};
 
-    std::cout << "Safe cases (combinable):\n";
-    std::cout << "  (none) / --all       Run all safe cases (default).\n";
-    std::cout << "  --basic              VIGIL_ASSERT / VIGIL_ASSERT_MSG.\n";
-    std::cout << "  --verify             VIGIL_VERIFY side-effect semantics.\n";
-    std::cout << "  --null               VIGIL_ASSERT_NOT_NULL.\n";
-    std::cout << "  --range              VIGIL_ASSERT_IN_RANGE.\n";
-    std::cout << "  --unreachable        VIGIL_UNREACHABLE_ASSERT (safe path).\n\n";
+constexpr Entry kEntries[] = {
+    { "--basic",            Demo_Basic,        false, "VIGIL_ASSERT and VIGIL_ASSERT_MSG" },
+    { "--verify",           Demo_Verify,       false, "VIGIL_VERIFY always evaluates its expression" },
+    { "--null",             Demo_NullCheck,    false, "VIGIL_ASSERT_NOT_NULL" },
+    { "--range",            Demo_RangeCheck,   false, "VIGIL_ASSERT_IN_RANGE" },
+    { "--unreachable",      Demo_Unreachable,  false, "VIGIL_UNREACHABLE_ASSERT (safe path)" },
+    { "--fail-basic",       Fail_Basic,        true,  "failing VIGIL_ASSERT_MSG" },
+    { "--fail-verify",      Fail_Verify,       true,  "failing VIGIL_VERIFY_MSG" },
+    { "--fail-null",        Fail_Null,         true,  "failing VIGIL_ASSERT_NOT_NULL" },
+    { "--fail-range",       Fail_Range,        true,  "failing VIGIL_ASSERT_IN_RANGE" },
+    { "--fail-unreachable", Fail_Unreachable,  true,  "VIGIL_UNREACHABLE_ASSERT reached" },
+};
 
-    std::cout << "Failure cases (abort the process — do not combine):\n";
-    std::cout << "  --fail-basic         Failing VIGIL_ASSERT_MSG.\n";
-    std::cout << "  --fail-null          Failing VIGIL_ASSERT_NOT_NULL.\n";
-    std::cout << "  --fail-range         Failing VIGIL_ASSERT_IN_RANGE.\n";
-    std::cout << "  --fail-unreachable   VIGIL_UNREACHABLE_ASSERT triggered.\n";
+const Entry* Find(std::string_view flag)
+{
+    for (const Entry& entry : kEntries)
+        if (flag == entry.flag) return &entry;
+    return nullptr;
+}
+
+void PrintUsage(const std::string& program)
+{
+    std::cout << "Usage: " << program << " [--all | option...]\n";
+
+    for (const bool aborts : { false, true })
+    {
+        std::cout << (aborts ? "\nFailure cases (abort the process; run one at a time):\n"
+                             : "\nSafe cases (combinable, run by default):\n");
+        for (const Entry& entry : kEntries)
+            if (entry.aborts == aborts)
+                std::cout << "  " << entry.flag << std::string(20 - std::string_view{entry.flag}.size(), ' ')
+                          << entry.help << '\n';
+    }
+}
+
+} // namespace
+
+int main(int argc, char* argv[])
+{
+    example::Banner("Vigil Assertion Examples");
+    example::EnableUnicode();
+
+    const std::string program = std::filesystem::path(argv[0]).filename().string();
+    const std::vector<std::string_view> args(argv + 1, argv + argc);
+
+    for (const std::string_view arg : args)
+    {
+        if (arg == "--help" || arg == "-h")
+        {
+            PrintUsage(program);
+            return 0;
+        }
+        if (arg != "--all" && !Find(arg))
+        {
+            std::cerr << "Unknown option: '" << arg << "'\n\n";
+            PrintUsage(program);
+            return 1;
+        }
+    }
+
+    example::LogSession session("AssertExample", "logs/asserts");
+    vigil::Info("Vigil Assertion Example v{}", VIGIL_VERSION_FULL);
+
+#if !defined(VIGIL_ENABLE_ASSERTS)
+    vigil::Warn("Assertions are DISABLED in this build: failure cases will not abort.");
+    vigil::Warn("Rebuild with -DVIGIL_ENABLE_ASSERTS=ON to enable them.");
+#endif
+
+    if (args.empty() || (args.size() == 1 && args[0] == "--all"))
+    {
+        for (const Entry& entry : kEntries)
+            if (!entry.aborts) entry.run();
+        return 0;
+    }
+
+    for (const std::string_view arg : args)
+    {
+        const Entry* entry = Find(arg);
+        if (entry->aborts && args.size() > 1)
+            vigil::Warn("'{}' aborts the process: later options will not run.", arg);
+
+        if (entry->aborts)
+            vigil::Warn("Triggering intentional failure: {}.", entry->help);
+        entry->run();
+    }
+
+    return 0;
 }

@@ -28,7 +28,7 @@ using namespace vigil;
 
 TEST(ScopedLoggerTest, EmitsEntryAndExitMessages)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     { ScopedLogger scope("BasicScope"); }
@@ -43,7 +43,7 @@ TEST(ScopedLoggerTest, EmitsEntryAndExitMessages)
 
 TEST(ScopedLoggerTest, ExitMessageContainsElapsedTimeInMs)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     {
@@ -62,7 +62,7 @@ TEST(ScopedLoggerTest, ExitMessageContainsElapsedTimeInMs)
 
 TEST(ScopedLoggerTest, ScopeBelowActiveLevelProducesNoMessages)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto& logger = LogSystem::Main();
     auto  sink   = vigil::test::AttachTestSink(logger);
 
@@ -74,7 +74,7 @@ TEST(ScopedLoggerTest, ScopeBelowActiveLevelProducesNoMessages)
 
 TEST(ScopedLoggerTest, ScopeAtActiveLevelProducesBothMessages)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto& logger = LogSystem::Main();
     auto  sink   = vigil::test::AttachTestSink(logger);
 
@@ -90,7 +90,7 @@ TEST(ScopedLoggerTest, ScopeAtActiveLevelProducesBothMessages)
 
 TEST(ScopedLoggerTest, NestedScopesProduceMessagesInCorrectOrder)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     {
@@ -113,7 +113,7 @@ TEST(ScopedLoggerTest, NestedScopesProduceMessagesInCorrectOrder)
 
 TEST(ScopedLoggerTest, VIGIL_SCOPED_LOGEmitsEntryAndExit)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     { VIGIL_SCOPED_LOG("MacroScope"); }
@@ -131,7 +131,7 @@ static void HelperForFunctionMacroTest()
 
 TEST(ScopedLoggerTest, VIGIL_SCOPED_LOG_FUNCTIONIncludesFunctionName)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     HelperForFunctionMacroTest();
@@ -146,7 +146,7 @@ TEST(ScopedLoggerTest, VIGIL_SCOPED_LOG_FUNCTIONIncludesFunctionName)
 
 TEST(ScopedLoggerTest, VIGIL_SCOPED_LOG_LEVELUsesExplicitLevel)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto& logger = LogSystem::Main();
     auto  sink   = vigil::test::AttachTestSink(logger);
 
@@ -162,7 +162,7 @@ TEST(ScopedLoggerTest, VIGIL_SCOPED_LOG_LEVELUsesExplicitLevel)
 
 TEST(ScopedLoggerTest, VIGIL_SCOPE_BEGIN_ENDPairBehavesLikeTheObjectForm)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     {
@@ -182,7 +182,7 @@ TEST(ScopedLoggerTest, VIGIL_SCOPE_BEGIN_ENDPairBehavesLikeTheObjectForm)
 
 TEST(ScopedLoggerTest, OwningStringConstructorPreservesName)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     {

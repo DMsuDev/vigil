@@ -16,285 +16,455 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
 
 using namespace vigil;
+using vigil::test::AttachTestSink;
+using vigil::test::InLogDir;
+using vigil::test::NamedConfig;
+using vigil::test::ScopedRegistry;
+using vigil::test::TestConfig;
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr LogLevel kAllLevels[] = {
+    LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warn,
+    LogLevel::Error, LogLevel::Critical, LogLevel::Off,
+};
+
+/// Sends one message per severity (6 in total).
+void LogAllSeverities(Logger& logger)
+{
+    logger.Trace("trace");
+    logger.Debug("debug");
+    logger.Info("info");
+    logger.Warn("warn");
+    logger.Error("error");
+    logger.Critical("critical");
+}
+
+} // namespace
+
+/// Checks the level of the last message that reached @p sink (spdlog names: err, not error).
+#define EXPECT_LAST_LEVEL(sink, lvl) EXPECT_EQ((sink)->last_level(), spdlog::level::lvl)
 
 // =============================================================================
 // Initialization / Shutdown
 // =============================================================================
 
-TEST(LogSystemTest, IsInitializedReflectsInitAndShutdownCycles)
+TEST(LogSystemTest, LifecycleCyclesAndIdempotence)
 {
     LogSystem::Shutdown();
-    ASSERT_FALSE(LogSystem::IsInitialized());
+    EXPECT_FALSE(LogSystem::IsInitialized());
 
-    LogSystemConfig config;
-    config.Name         = "init_cycle_test";
-    config.ConsoleLevel = LogLevel::Off;
-    config.LogDir       = vigil::test::kLogDir.string();
-    LogSystem::Init(config);
-    ASSERT_TRUE(LogSystem::IsInitialized());
+    {
+        ScopedRegistry registry("first");
+        EXPECT_TRUE(LogSystem::IsInitialized());
 
-    LogSystem::Shutdown();
-    ASSERT_FALSE(LogSystem::IsInitialized());
+        // The first Init() wins; later calls are no-ops.
+        LogSystem::Init(TestConfig("ignored").Get());
+        EXPECT_EQ(LogSystem::Main().GetName(), "first");
+
+        LogSystem::Shutdown();
+        EXPECT_FALSE(LogSystem::IsInitialized());
+        EXPECT_NO_THROW(LogSystem::Shutdown()); // idempotent
+    }
+    EXPECT_FALSE(LogSystem::IsInitialized());
+
+    {   // Init() works again after a Shutdown(), with the new configuration.
+        ScopedRegistry registry("second");
+        EXPECT_EQ(LogSystem::Main().GetName(), "second");
+    }
 }
 
-TEST(LogSystemTest, SecondInitCallIsIgnoredWhileAlreadyInitialized)
+TEST(LogSystemTest, PreInitBehavior)
 {
-    LogSystemConfig first;
-    first.Name = "reinit_first";
-    vigil::test::ScopedRegistry registry(first);
-
-    LogSystemConfig second;
-    second.Name = "reinit_second";
-    LogSystem::Init(second);
-
-    // The first Init() call wins; the second is a documented no-op.
-    EXPECT_EQ(LogSystem::Main().GetName(), "reinit_first");
-}
-
-TEST(LogSystemTest, ShutdownIsIdempotent)
-{
-    vigil::test::ScopedRegistry registry({});
     LogSystem::Shutdown();
-    ASSERT_NO_THROW(LogSystem::Shutdown()); // second call must not throw or crash
-    ASSERT_FALSE(LogSystem::IsInitialized());
+    EXPECT_FALSE(LogSystem::IsInitialized());
+
+    EXPECT_THROW((void)LogSystem::Main(),      std::logic_error);
+    EXPECT_THROW((void)LogSystem::Create("x"), std::logic_error);
+    EXPECT_THROW((void)LogSystem::Get("x"),    std::logic_error);
+
+    // Everything else is documented to be a silent no-op.
+    EXPECT_EQ(LogSystem::Find("x"), nullptr);
+    EXPECT_NO_THROW({
+        LogSystem::Remove("x");
+        LogSystem::SetMain("x");
+        LogSystem::SetLevel("x", LogLevel::Error);
+        LogSystem::SetGlobalLevel(LogLevel::Error);
+        LogSystem::Flush("x");
+        LogSystem::FlushAll();
+    });
 }
+
+#if !defined(VIGIL_ENABLE_ASSERTS)
+
+// With assertions enabled the same calls abort (see AssertDeathTest).
+TEST(LogSystemTest, LoggingBeforeInitIsDroppedWithoutThrowing)
+{
+    LogSystem::Shutdown();
+
+    EXPECT_NO_THROW({
+        Info("dropped");
+        Info("dropped {}", 1);
+        VIGIL_LOG_WARN("dropped");
+        VIGIL_LOG_NAMED("net", LogLevel::Error, "dropped");
+    });
+    EXPECT_FALSE(LogSystem::IsInitialized());
+}
+
+#endif // !VIGIL_ENABLE_ASSERTS
 
 // =============================================================================
-// Pre-init guards
+// Main logger
 // =============================================================================
 
-TEST(LogSystemTest, AccessingLoggersBeforeInitThrowsLogicError)
+TEST(LogSystemTest, MainLoggerNameAndInitialLevel)
 {
-    LogSystem::Shutdown();
-
-    ASSERT_THROW((void)LogSystem::Main(),            std::logic_error);
-    ASSERT_THROW((void)LogSystem::Create("x"),       std::logic_error);
-    ASSERT_THROW((void)LogSystem::Get("x"),          std::logic_error);
+    {
+        ScopedRegistry registry;
+        EXPECT_EQ(LogSystem::Main().GetName(), "Main"); // default name
+        EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Trace);
+    }
+    {
+        ScopedRegistry registry(TestConfig("app").Level(LogLevel::Error));
+        EXPECT_EQ(LogSystem::Main().GetName(), "app");
+        EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Error);
+    }
 }
 
-TEST(LogSystemTest, FindReturnsNullptrBeforeInit)
+TEST(LogSystemTest, SetMainPromotesANamedLogger)
 {
-    LogSystem::Shutdown();
-    // Find() is explicitly documented to never throw.
-    ASSERT_EQ(LogSystem::Find("x"), nullptr);
-}
-
-// =============================================================================
-// Named logger lifecycle
-// =============================================================================
-
-TEST(LogSystemTest, CreateReturnsSameInstanceForDuplicateName)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    auto& first  = LogSystem::Create("worker");
-    auto& second = LogSystem::Create("worker");
-    ASSERT_EQ(&first, &second);
-}
-
-TEST(LogSystemTest, GetThrowsForUnknownName)
-{
-    vigil::test::ScopedRegistry registry({});
-    ASSERT_THROW((void)LogSystem::Get("does_not_exist"), std::runtime_error);
-}
-
-TEST(LogSystemTest, FindReturnsNullptrForUnknownNameAndValidPtrAfterCreate)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    ASSERT_EQ(LogSystem::Find("known"), nullptr);
-
-    (void)LogSystem::Create("known");
-    ASSERT_NE(LogSystem::Find("known"), nullptr);
-    ASSERT_EQ(&LogSystem::Get("known"), LogSystem::Find("known"));
-}
-
-TEST(LogSystemTest, RemoveDropsNamedLoggerFromRegistry)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    LogSystem::Create("temporary");
-    ASSERT_NE(LogSystem::Find("temporary"), nullptr);
-
-    LogSystem::Remove("temporary");
-    ASSERT_EQ(LogSystem::Find("temporary"), nullptr);
-}
-
-TEST(LogSystemTest, RemoveIsNoOpForNeverRegisteredName)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    // Must not throw and must not disturb the main logger.
-    ASSERT_NO_THROW(LogSystem::Remove("never_existed"));
-    ASSERT_TRUE(LogSystem::IsInitialized());
-}
-
-TEST(LogSystemTest, SetMainPromotesNamedLoggerAndRemovesItFromNamedMap)
-{
-    LogSystemConfig config;
-    config.Name = "setmain_host";
-    vigil::test::ScopedRegistry registry(config);
+    ScopedRegistry registry("setmain_host");
 
     LogSystem::Create("promoted");
     LogSystem::SetMain("promoted");
 
     EXPECT_EQ(LogSystem::Main().GetName(), "promoted");
-    EXPECT_EQ(LogSystem::Find("promoted"), nullptr); // no longer in named map
-}
+    EXPECT_EQ(LogSystem::Find("promoted"), nullptr); // no longer a named logger
 
-TEST(LogSystemTest, SetMainIsNoOpForNeverRegisteredName)
-{
-    LogSystemConfig config;
-    config.Name = "setmain_noop_host";
-    vigil::test::ScopedRegistry registry(config);
-
+    // Unknown names leave the current main logger unchanged.
     LogSystem::SetMain("never_existed");
-    EXPECT_EQ(LogSystem::Main().GetName(), "setmain_noop_host");
+    EXPECT_EQ(LogSystem::Main().GetName(), "promoted");
 }
 
 // =============================================================================
-// Global level control
+// Named loggers
 // =============================================================================
 
-TEST(LogSystemTest, SetGlobalLevelAppliesToMainAndAllNamedLoggers)
+TEST(LogSystemTest, NamedLoggerLifecycle)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    auto& named = LogSystem::Create("named");
+    auto& first = LogSystem::Create("worker");
+    EXPECT_EQ(&LogSystem::Create("worker"), &first);
+    EXPECT_EQ(&LogSystem::Get("worker"),    &first);
+    EXPECT_EQ(LogSystem::Find("worker"),    &first);
 
-    LogSystem::SetGlobalLevel(LogLevel::Error);
+    // An existing logger wins: the new configuration is ignored.
+    EXPECT_EQ(&LogSystem::Create(NamedConfig("worker").Level(LogLevel::Warn)), &first);
+    EXPECT_EQ(first.GetLevel(), LogLevel::Trace);
 
-    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Error);
-    EXPECT_EQ(named.GetLevel(), LogLevel::Error);
+    LogSystem::Remove("worker");
+    EXPECT_EQ(LogSystem::Find("worker"), nullptr);
+
+    // A removed name can be created again.
+    EXPECT_EQ(LogSystem::Create(NamedConfig("worker").Level(LogLevel::Warn)).GetLevel(),
+              LogLevel::Warn);
 }
 
-TEST(LogSystemTest, SetLevelOnlyAffectsTheTargetedLogger)
+TEST(LogSystemTest, NamedLoggerErrorHandling)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    auto& named = LogSystem::Create("targeted");
-    LogSystem::SetLevel("targeted", LogLevel::Critical);
+    EXPECT_THROW((void)LogSystem::Create(""),                    std::invalid_argument);
+    EXPECT_THROW((void)LogSystem::Create(NamedConfig("")),       std::invalid_argument);
+    EXPECT_THROW((void)LogSystem::Get("does_not_exist"),         std::runtime_error);
 
-    EXPECT_EQ(named.GetLevel(), LogLevel::Critical);
-    // Main logger must be untouched.
-    EXPECT_NE(LogSystem::Main().GetLevel(), LogLevel::Critical);
+    EXPECT_EQ(LogSystem::Find("does_not_exist"), nullptr);
+    EXPECT_NO_THROW(LogSystem::Remove("never_existed"));
+    EXPECT_TRUE(LogSystem::IsInitialized());
 }
 
 // =============================================================================
-// Flush
+// File sinks
 // =============================================================================
 
-TEST(LogSystemTest, FlushAllFlushesMainAndEveryNamedLogger)
+TEST(LogFileTest, NamedLoggerSharesOrOwnsItsFile)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    auto& named    = LogSystem::Create("named");
-    auto mainSink  = vigil::test::AttachTestSink(LogSystem::Main());
-    auto namedSink = vigil::test::AttachTestSink(named);
+    auto& shared = LogSystem::Create("shared");
+    EXPECT_EQ(shared.Impl().FileSink(), LogSystem::Main().Impl().FileSink());
+
+    auto& own = LogSystem::Create(NamedConfig("own").File("own.log"));
+    EXPECT_NE(own.Impl().FileSink(), LogSystem::Main().Impl().FileSink());
+
+    own.Info("creates the dedicated file");
+    EXPECT_TRUE(fs::exists(InLogDir("own.log")));
+}
+
+TEST(LogFileTest, RelativePathsUseLogDirAndAbsolutePathsDoNot)
+{
+    const auto absolute = fs::absolute(InLogDir("absolute.log"));
+
+    ScopedRegistry registry(TestConfig("paths").File(absolute));
+    LogSystem::Main().Info("written to the absolute path");
+
+    EXPECT_TRUE(fs::exists(absolute));
+    EXPECT_EQ(registry.LogPath(), absolute);
+}
+
+TEST(LogFileTest, FileIsCreatedLazilyOnlyByMessagesThatPassTheFileLevel)
+{
+    ScopedRegistry registry(TestConfig("lazy").File("lazy.log"));
 
     LogSystem::FlushAll();
+    EXPECT_FALSE(fs::exists(registry.LogPath())) << "A flush alone must not create the file";
 
-    EXPECT_EQ(mainSink->flush_counter(),  1u);
-    EXPECT_EQ(namedSink->flush_counter(), 1u);
+    LogSystem::SetGlobalFileLevel(LogLevel::Error);
+    LogSystem::Main().Info("below the file level");
+    EXPECT_FALSE(fs::exists(registry.LogPath()))
+        << "File was created by a message below the file level";
+
+    LogSystem::Main().Error("above the file level");
+    EXPECT_TRUE(fs::exists(registry.LogPath()));
 }
 
-TEST(LogSystemTest, FlushByNameOnlyFlushesTheRequestedLogger)
+TEST(LogFileTest, ImmediateCreationAndFileModes)
 {
-    vigil::test::ScopedRegistry registry({});
+    {   // Immediate: the file exists right after Init().
+        ScopedRegistry registry(
+            TestConfig("immediate").File("immediate.log", FileCreationMode::Immediate));
+        EXPECT_TRUE(fs::exists(registry.LogPath()));
+    }
+
+    ScopedRegistry registry;
+    const auto path = InLogDir("modes.log");
+
+    const auto createWithMode = [&](const char* name, FileOpenMode mode) {
+        std::ofstream(path) << "previous content\n";
+        LogSystem::Create(NamedConfig(name).File("modes.log", FileCreationMode::Immediate, mode));
+        return fs::file_size(path);
+    };
+
+    EXPECT_GT(createWithMode("appending",   FileOpenMode::Append),   0u); // keeps old content
+    EXPECT_EQ(createWithMode("truncating",  FileOpenMode::Truncate), 0u); // clears it
+}
+
+// =============================================================================
+// Levels
+// =============================================================================
+
+TEST(LoggerTest, SeverityThresholdFiltersLowerLevels)
+{
+    ScopedRegistry registry;
+    auto& logger = LogSystem::Main();
+    auto  sink   = AttachTestSink(logger);
+
+    std::size_t delivered = 0;
+    for (std::size_t i = 0; i < std::size(kAllLevels); ++i)
+    {
+        logger.SetLevel(kAllLevels[i]);
+        EXPECT_EQ(logger.GetLevel(), kAllLevels[i]);
+
+        LogAllSeverities(logger);
+        delivered += 6 - i; // Trace keeps 6, Critical keeps 1, Off keeps 0
+
+        EXPECT_EQ(sink->msg_counter(), delivered) << "threshold " << ToString(kAllLevels[i]);
+    }
+}
+
+TEST(LoggerTest, LevelChangesApplyOnlyToLaterMessages)
+{
+    ScopedRegistry registry;
+    auto& logger = LogSystem::Main();
+    auto  sink   = AttachTestSink(logger);
+
+    logger.Info("before the change");
+    logger.SetLevel(LogLevel::Error);
+    logger.Info("after the change");
+
+    EXPECT_EQ(sink->msg_counter(), 1u);
+}
+
+TEST(LogSystemTest, GlobalAndPerLoggerLevels)
+{
+    ScopedRegistry registry;
+
+    auto& a = LogSystem::Create("a");
+    auto& b = LogSystem::Create("b");
+
+    LogSystem::SetLevel("a", LogLevel::Critical);
+    EXPECT_EQ(a.GetLevel(), LogLevel::Critical);
+    EXPECT_EQ(b.GetLevel(), LogLevel::Trace);
+    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Trace);
+
+    LogSystem::SetGlobalLevel(LogLevel::Error);
+    EXPECT_EQ(a.GetLevel(), LogLevel::Error);
+    EXPECT_EQ(b.GetLevel(), LogLevel::Error);
+    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Error);
+
+    EXPECT_NO_THROW(LogSystem::SetLevel("missing", LogLevel::Off));
+}
+
+// =============================================================================
+// Formatting and flushing
+// =============================================================================
+
+TEST(LoggerTest, MessagesAreFormattedOnlyWhenArgumentsAreGiven)
+{
+    ScopedRegistry registry;
+    auto sink = AttachTestSink(LogSystem::Main());
+
+    LogSystem::Main().Info("value is {}", 42);
+    LogSystem::Main().Warn("name={} id={}", "Alice", 7);
+    LogSystem::Main().Info("literal {}"); // no arguments: logged verbatim
+
+    const auto lines = sink->lines();
+    ASSERT_EQ(lines.size(), 3u);
+    // Only the message is checked; timestamp, level and name are spdlog's job.
+    EXPECT_NE(lines[0].find("value is 42"),     std::string::npos);
+    EXPECT_NE(lines[1].find("name=Alice id=7"), std::string::npos);
+    EXPECT_NE(lines[2].find("literal {}"),      std::string::npos);
+}
+
+TEST(LoggerTest, FlushBehavior)
+{
+    ScopedRegistry registry;
+    auto& logger = LogSystem::Main();
+    auto  sinkA  = AttachTestSink(logger);
+    auto  sinkB  = AttachTestSink(logger);
+
+    // Flush() reaches every attached sink.
+    logger.Flush();
+    logger.Flush();
+    EXPECT_EQ(sinkA->flush_counter(), 2u);
+    EXPECT_EQ(sinkB->flush_counter(), 2u);
+
+    // Warn and above flush automatically; lower levels do not.
+    logger.Info("no automatic flush");
+    EXPECT_EQ(sinkA->flush_counter(), 2u);
+    logger.Warn("automatic flush");
+    EXPECT_EQ(sinkA->flush_counter(), 3u);
+}
+
+TEST(LogSystemTest, SystemFlushTargetsTheRightLoggers)
+{
+    ScopedRegistry registry;
 
     auto& named    = LogSystem::Create("named");
-    auto mainSink  = vigil::test::AttachTestSink(LogSystem::Main());
-    auto namedSink = vigil::test::AttachTestSink(named);
+    auto  mainSink  = AttachTestSink(LogSystem::Main());
+    auto  namedSink = AttachTestSink(named);
 
     LogSystem::Flush("named");
-
     EXPECT_EQ(namedSink->flush_counter(), 1u);
     EXPECT_EQ(mainSink->flush_counter(),  0u);
-}
 
-TEST(LogSystemTest, FlushByNameIsNoOpForUnknownLogger)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    auto mainSink = vigil::test::AttachTestSink(LogSystem::Main());
-    ASSERT_NO_THROW(LogSystem::Flush("never_existed"));
+    EXPECT_NO_THROW(LogSystem::Flush("never_existed"));
     EXPECT_EQ(mainSink->flush_counter(), 0u);
+
+    LogSystem::FlushAll();
+    EXPECT_EQ(mainSink->flush_counter(),  1u);
+    EXPECT_EQ(namedSink->flush_counter(), 2u);
 }
 
 // =============================================================================
-// Lazy file creation
+// Free functions and macros
 // =============================================================================
 
-TEST(LogSystemTest, LogFileIsNotCreatedWhenNothingIsLogged)
+TEST(LoggingMacroTest, MainMacrosForwardTheCorrectLevel)
 {
-    const auto logPath = vigil::test::kLogDir / "lazy_empty.log";
-    std::filesystem::remove(logPath);
+    ScopedRegistry registry;
+    auto sink = AttachTestSink(LogSystem::Main());
 
-    LogSystemConfig config;
-    config.Name    = "lazy_empty";
-    config.LogFile = "lazy_empty.log";
-    config.FileCreation = FileCreationMode::Lazy;
-    vigil::test::ScopedRegistry registry(config);
+    VIGIL_LOG_TRACE("t");    EXPECT_LAST_LEVEL(sink, trace);
+    VIGIL_LOG_DEBUG("d");    EXPECT_LAST_LEVEL(sink, debug);
+    VIGIL_LOG_INFO("i");     EXPECT_LAST_LEVEL(sink, info);
+    VIGIL_LOG_WARN("w");     EXPECT_LAST_LEVEL(sink, warn);
+    VIGIL_LOG_ERROR("e");    EXPECT_LAST_LEVEL(sink, err);
+    VIGIL_LOG_CRITICAL("c"); EXPECT_LAST_LEVEL(sink, critical);
 
-    LogSystem::FlushAll(); // flush with nothing written must not create the file
-
-    ASSERT_FALSE(std::filesystem::exists(logPath));
+    EXPECT_EQ(sink->msg_counter(), 6u);
 }
 
-TEST(LogSystemTest, LogFileIsCreatedOnceFirstMessageIsLogged)
+TEST(LoggingMacroTest, FreeFunctionsLogThroughTheMainLogger)
 {
-    const auto logPath = vigil::test::kLogDir / "lazy_create.log";
-    std::filesystem::remove(logPath);
+    ScopedRegistry registry;
+    auto sink = AttachTestSink(LogSystem::Main());
 
-    LogSystemConfig config;
-    config.Name    = "lazy_create";
-    config.LogFile = "lazy_create.log";
-    config.FileCreation = vigil::FileCreationMode::Lazy;
-    vigil::test::ScopedRegistry registry(config);
+    vigil::Trace("t");    EXPECT_LAST_LEVEL(sink, trace);
+    vigil::Debug("d");    EXPECT_LAST_LEVEL(sink, debug);
+    vigil::Info("i");     EXPECT_LAST_LEVEL(sink, info);
+    vigil::Warn("w");     EXPECT_LAST_LEVEL(sink, warn);
+    vigil::Error("e");    EXPECT_LAST_LEVEL(sink, err);
+    vigil::Critical("c"); EXPECT_LAST_LEVEL(sink, critical);
 
-    ASSERT_FALSE(std::filesystem::exists(logPath));
+    vigil::Log(LogLevel::Warn, "runtime level");
+    EXPECT_LAST_LEVEL(sink, warn);
+    vigil::Info("x={} y={} z={}", 1, 2.5f, "hello");
 
-    LogSystem::Main().Info("this message creates the file");
-
-    ASSERT_TRUE(std::filesystem::exists(logPath));
+    const auto lines = sink->lines();
+    ASSERT_EQ(lines.size(), 8u);
+    EXPECT_NE(lines.back().find("x=1 y=2.5 z=hello"), std::string::npos);
 }
 
-TEST(LogSystemTest, MessagesBelowFileLevelDoNotCreateTheLogFile)
+TEST(LoggingMacroTest, MacrosRespectTheRuntimeLevel)
 {
-    const auto logPath = vigil::test::kLogDir / "lazy_filter.log";
-    std::filesystem::remove(logPath);
+    ScopedRegistry registry;
+    auto sink = AttachTestSink(LogSystem::Main());
 
-    LogSystemConfig config;
-    config.Name    = "lazy_filter";
-    config.LogFile = "lazy_filter.log";
-    config.FileCreation = vigil::FileCreationMode::Lazy;
-    vigil::test::ScopedRegistry registry(config);
+    LogSystem::Main().SetLevel(LogLevel::Error);
 
-    // File sink defaults to Trace, so set it to Error to filter Debug/Info.
-    LogSystem::SetGlobalFileLevel(LogLevel::Error);
+    VIGIL_LOG_TRACE("dropped");
+    VIGIL_LOG_DEBUG("dropped");
+    VIGIL_LOG_INFO("dropped");
+    VIGIL_LOG_WARN("dropped");
+    VIGIL_LOG_ERROR("kept");
+    VIGIL_LOG_CRITICAL("kept");
 
-    LogSystem::Main().Debug("below filter — must not create file");
-    LogSystem::Main().Info("below filter — must not create file");
-
-    ASSERT_FALSE(std::filesystem::exists(logPath))
-        << "File was created despite all messages being below the file-level filter";
-
-    LogSystem::Main().Error("above filter — must create file");
-    ASSERT_TRUE(std::filesystem::exists(logPath));
+    EXPECT_EQ(sink->msg_counter(), 2u);
 }
 
-TEST(LogSystemTest, ImmediateModeCreatesLogFileOnInit)
+TEST(LoggingMacroTest, NamedMacroRoutesToTheNamedLogger)
 {
-    const auto logPath = vigil::test::kLogDir / "immediate_init.log";
-    std::filesystem::remove(logPath);
+    ScopedRegistry registry;
 
-    LogSystemConfig config;
-    config.Name     = "immediate_init";
-    config.LogFile  = "immediate_init.log";
-    config.FileCreation = FileCreationMode::Immediate;
-    vigil::test::ScopedRegistry registry(config);
+    auto& named     = LogSystem::Create("MacroNetwork");
+    auto  mainSink  = AttachTestSink(LogSystem::Main());
+    auto  namedSink = AttachTestSink(named);
 
-    ASSERT_TRUE(std::filesystem::exists(logPath));
+    VIGIL_LOG_NAMED("MacroNetwork", LogLevel::Error, "connection failed: {}", 7);
+
+    EXPECT_EQ(namedSink->msg_counter(), 1u);
+    EXPECT_EQ(mainSink->msg_counter(),  0u);
+    EXPECT_NE(namedSink->lines()[0].find("connection failed: 7"), std::string::npos);
+
+    // The named logger's own level applies.
+    named.SetLevel(LogLevel::Critical);
+    VIGIL_LOG_NAMED("MacroNetwork", LogLevel::Error, "dropped");
+    EXPECT_EQ(namedSink->msg_counter(), 1u);
+
+    // Unknown names are created on demand.
+    ASSERT_EQ(LogSystem::Find("OnDemand"), nullptr);
+    VIGIL_LOG_NAMED("OnDemand", LogLevel::Info, "creates the logger");
+    EXPECT_NE(LogSystem::Find("OnDemand"), nullptr);
+}
+
+TEST(LoggingMacroTest, IsLevelActiveMatchesCompileTimeSeverityOrdering)
+{
+    static_assert(IsLevelActive(LogLevel::Trace) ==
+                  (VIGIL_LEVEL_TRACE >= VIGIL_ACTIVE_LOG_LEVEL));
+    static_assert(IsLevelActive(LogLevel::Info) ==
+                  (VIGIL_LEVEL_INFO >= VIGIL_ACTIVE_LOG_LEVEL));
+    static_assert(IsLevelActive(LogLevel::Critical) ==
+                  (VIGIL_LEVEL_CRITICAL >= VIGIL_ACTIVE_LOG_LEVEL));
+
+    // Error is active in any sane build.
+    EXPECT_TRUE(IsLevelActive(LogLevel::Error));
 }

@@ -15,85 +15,107 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <memory>
+#include <string>
 
 using namespace vigil;
+using vigil::test::AttachTestSink;
+using vigil::test::NamedConfig;
+using vigil::test::ScopedRegistry;
+using vigil::test::TestConfig;
+using vigil::test::TestSinkMt;
 
-// Drain guarantee: every message is logged *inside* the ScopedRegistry scope.
-// The registry destructor calls Shutdown(), which tears down spdlog's shared
-// thread pool. That teardown posts a "terminate" token that blocks until every
-// previously-queued item has been processed, so by the time the EXPECT runs
-// all messages are guaranteed to have reached the sink.
-// (See spdlog::details::thread_pool::~thread_pool.)
+// Drain guarantee: every burst is logged *inside* a ScopedRegistry scope.
+// Leaving the scope calls Shutdown(), which tears down spdlog's thread pool and
+// blocks until everything queued has been processed. So after the scope closes,
+// every message has reached its sink.
 
-// How many messages to send. Large enough to queue across multiple pool
-// iterations, small enough to keep the test fast.
-static constexpr size_t kAsyncMessages = 100;
+namespace {
 
-TEST(AsyncTest, MainLoggerDeliversEveryMessageAfterShutdown)
+constexpr std::size_t kMessages = 100;
+static_assert(kMessages <= TestSinkMt::kMaxLines, "the sink must keep every line");
+
+using SinkPtr = std::shared_ptr<TestSinkMt>;
+
+void LogBurst(Logger& logger)
 {
-    std::shared_ptr<vigil::test::TestSinkMt> sink;
-
-    {
-        LogSystemConfig config;
-        config.Name  = "async_main_delivery";
-        config.Async = true;
-        vigil::test::ScopedRegistry registry(config);
-
-        sink = vigil::test::AttachTestSink(LogSystem::Main());
-
-        for (size_t i = 0; i < kAsyncMessages; ++i)
-            LogSystem::Main().Info("message #{}", i);
-    } // Shutdown() drains the queue here.
-
-    EXPECT_EQ(sink->msg_counter(), kAsyncMessages)
-        << "Not all async messages were delivered before shutdown";
+    for (std::size_t i = 0; i < kMessages; ++i)
+        logger.Info("message #{}", i);
 }
 
-TEST(AsyncTest, NamedLoggerCanBeAsyncWhileMainIsSynchronous)
+/// Every message arrived, complete and in the order it was sent.
+void ExpectDeliveredInOrder(const SinkPtr& sink)
 {
-    std::shared_ptr<vigil::test::TestSinkMt> sink;
+    EXPECT_EQ(sink->msg_counter(), kMessages);
 
+    const auto lines = sink->lines();
+    ASSERT_EQ(lines.size(), kMessages);
+
+    for (std::size_t i = 0; i < lines.size(); ++i)
     {
-        LogSystemConfig config;
-        config.Name  = "async_named_override";
-        config.Async = false; // main logger is synchronous
-        vigil::test::ScopedRegistry registry(config);
-
-        LogConfig namedConfig;
-        namedConfig.Name  = "async_worker";
-        namedConfig.Async = true;
-        auto& named = LogSystem::Create(namedConfig);
-
-        sink = vigil::test::AttachTestSink(named);
-
-        for (size_t i = 0; i < kAsyncMessages; ++i)
-            named.Info("message #{}", i);
-    } // Shutdown() drains the queue here.
-
-    EXPECT_EQ(sink->msg_counter(), kAsyncMessages)
-        << "Not all async messages from the named logger were delivered before shutdown";
+        const auto pos = lines[i].find("message #");
+        ASSERT_NE(pos, std::string::npos) << "line " << i;
+        EXPECT_EQ(lines[i].substr(pos), "message #" + std::to_string(i));
+    }
 }
 
-TEST(AsyncTest, AsyncMainLoggerDoesNotDeliverMessagesToSynchronousNamedLogger)
+} // namespace
+
+TEST(AsyncTest, EveryMessageIsDeliveredInOrderAfterShutdown)
 {
-    // Verifies that sinks are per-logger: messages to the async main logger
-    // must not appear in a sink attached to a separate synchronous named logger.
-    std::shared_ptr<vigil::test::TestSinkMt> namedSink;
+    SinkPtr sink;
+
+    {   // Async main logger.
+        ScopedRegistry registry(TestConfig("async_main").Async());
+        sink = AttachTestSink(LogSystem::Main());
+        LogBurst(LogSystem::Main());
+    }
+    ExpectDeliveredInOrder(sink);
+
+    {   // Named loggers inherit the async setting of the system.
+        ScopedRegistry registry(TestConfig("async_inherit").Async());
+        auto& named = LogSystem::Create("inheriting");
+        sink = AttachTestSink(named);
+        LogBurst(named);
+    }
+    ExpectDeliveredInOrder(sink);
+
+    {   // Async named logger on top of a synchronous main logger.
+        ScopedRegistry registry(TestConfig("async_override"));
+        auto& named = LogSystem::Create(NamedConfig("worker").Async());
+        sink = AttachTestSink(named);
+        LogBurst(named);
+    }
+    ExpectDeliveredInOrder(sink);
+}
+
+TEST(AsyncTest, SynchronousLoggerInsideAnAsyncSystemDeliversImmediately)
+{
+    ScopedRegistry registry(TestConfig("async_optout").Async());
+
+    auto& named = LogSystem::Create(NamedConfig("sync_worker").Async(false));
+    auto  sink  = AttachTestSink(named);
+
+    LogBurst(named);
+
+    // No Shutdown() needed: a synchronous logger has no queue.
+    EXPECT_EQ(sink->msg_counter(), kMessages);
+}
+
+TEST(AsyncTest, SinksAreIsolatedBetweenLoggers)
+{
+    SinkPtr observerSink;
 
     {
-        LogSystemConfig config;
-        config.Name  = "async_isolation";
-        config.Async = true;
-        vigil::test::ScopedRegistry registry(config);
+        ScopedRegistry registry(TestConfig("async_isolation").Async());
 
-        auto& named = LogSystem::Create("sync_observer");
-        namedSink   = vigil::test::AttachTestSink(named);
+        auto& observer = LogSystem::Create(NamedConfig("observer").Async(false));
+        observerSink   = AttachTestSink(observer);
 
-        for (size_t i = 0; i < kAsyncMessages; ++i)
-            LogSystem::Main().Info("main message #{}", i);
+        LogBurst(LogSystem::Main());
     }
 
-    EXPECT_EQ(namedSink->msg_counter(), 0u)
-        << "Messages from the main logger leaked into an unrelated named logger's sink";
+    EXPECT_EQ(observerSink->msg_counter(), 0u)
+        << "Messages from the main logger leaked into an unrelated logger's sink";
 }

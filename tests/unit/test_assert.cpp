@@ -14,126 +14,138 @@
 
 #include <gtest/gtest.h>
 
-// =============================================================================
-// Helpers
-// =============================================================================
-
 namespace {
 
-bool IncrementAndReturnTrue(int& counter)
+/// Counts how many times it was evaluated, then returns @p result.
+bool Counted(int& counter, bool result)
 {
     ++counter;
-    return true;
-}
-
-bool IncrementAndReturnFalse(int& counter)
-{
-    ++counter;
-    return false;
+    return result;
 }
 
 } // namespace
 
 // =============================================================================
-// VIGIL_VERIFY — always evaluates, always enforces
+// Evaluation rules (all builds)
 // =============================================================================
 
 TEST(AssertTest, VerifyAlwaysEvaluatesItsExpression)
 {
     int counter = 0;
-    VIGIL_VERIFY(IncrementAndReturnTrue(counter));
-    EXPECT_EQ(counter, 1);
+
+    VIGIL_VERIFY(Counted(counter, true));
+    VIGIL_VERIFY_MSG(Counted(counter, true), "context {}", 1);
+
+    EXPECT_EQ(counter, 2);
 }
 
-TEST(AssertTest, VerifyEvaluatesExpressionEvenWhenItReturnsFalse)
-{
-    // VIGIL_VERIFY(false) would terminate, so we only verify evaluation
-    // via the side-effect, not the enforcement path.
-    int counter = 0;
-    // We cannot call VIGIL_VERIFY with a false expression here without
-    // terminating, so we confirm the side-effect path via a true expression.
-    VIGIL_VERIFY(IncrementAndReturnTrue(counter));
-    EXPECT_EQ(counter, 1);
-}
-
-// =============================================================================
-// VIGIL_ASSERT — conditional on VIGIL_ENABLE_ASSERTS
-// =============================================================================
-
-TEST(AssertTest, AssertEvaluationDependsOnBuildMode)
+TEST(AssertTest, AssertEvaluatesItsExpressionOnlyWhenEnabled)
 {
     int counter = 0;
-    VIGIL_ASSERT(IncrementAndReturnTrue(counter));
+
+    VIGIL_ASSERT(Counted(counter, true));
+    VIGIL_ASSERT_MSG(Counted(counter, true), "context {}", 1);
 
 #if defined(VIGIL_ENABLE_ASSERTS)
-    EXPECT_EQ(counter, 1) << "VIGIL_ASSERT must evaluate its expression in assert-enabled builds";
+    EXPECT_EQ(counter, 2);
 #else
-    EXPECT_EQ(counter, 0) << "VIGIL_ASSERT must be a no-op in non-assert builds";
+    EXPECT_EQ(counter, 0) << "Disabled assertions must not evaluate their condition";
 #endif
 }
 
+TEST(AssertTest, PassingAssertionsDoNothing)
+{
+    [[maybe_unused]] int     value = 42;
+    [[maybe_unused]] int*    ptr   = &value;
+    [[maybe_unused]] double  ratio = 0.5;
+
+    VIGIL_ASSERT(value == 42);
+    VIGIL_ASSERT_MSG(value > 0, "value was {}", value);
+    VIGIL_ASSERT_NOT_NULL(ptr);
+
+    VIGIL_ASSERT_IN_RANGE(value, 0, 100);   // inside
+    VIGIL_ASSERT_IN_RANGE(0,     0, 100);   // lower bound is inclusive
+    VIGIL_ASSERT_IN_RANGE(100,   0, 100);   // upper bound is inclusive
+    VIGIL_ASSERT_IN_RANGE(ratio, 0.0, 1.0); // floating point
+    VIGIL_ASSERT_IN_RANGE(-5,   -10, -1);   // negative ranges
+
+    SUCCEED();
+}
+
 // =============================================================================
-// Death tests — only meaningful when asserts are enabled
+// Disabled assertions
+// =============================================================================
+
+#if !defined(VIGIL_ENABLE_ASSERTS)
+
+TEST(AssertTest, DisabledAssertionsAreNoOpsAndVerifyDoesNotTerminate)
+{
+    int counter = 0;
+    [[maybe_unused]] int* null = nullptr;
+
+    // None of these may terminate, even though every condition is false.
+    VIGIL_ASSERT(false);
+    VIGIL_ASSERT_MSG(false, "ignored {}", 1);
+    VIGIL_ASSERT_NOT_NULL(null);
+    VIGIL_ASSERT_IN_RANGE(150, 0, 100);
+
+    // VERIFY still evaluates, and ignores the result.
+    VIGIL_VERIFY(Counted(counter, false));
+    VIGIL_VERIFY_MSG(Counted(counter, false), "ignored");
+
+    EXPECT_EQ(counter, 2);
+}
+
+#endif // !VIGIL_ENABLE_ASSERTS
+
+// =============================================================================
+// Failures (death tests, only meaningful with assertions enabled)
 // =============================================================================
 
 #if defined(VIGIL_ENABLE_ASSERTS)
 
-// EXPECT_DEATH forks the process, so the LogSystem must be shut down first to
-// avoid spdlog background threads surviving into the child.
+// The child process runs with LogSystem down, so the report goes to stderr
+// and no spdlog background thread survives the fork.
+#define EXPECT_ASSERT_DEATH(regex, ...) \
+    EXPECT_DEATH({ ::vigil::LogSystem::Shutdown(); __VA_ARGS__; }, regex)
 
-TEST(AssertTest, AssertFalseTerminatesProcess)
+TEST(AssertDeathTest, EveryFailingAssertionTerminates)
 {
-    EXPECT_DEATH(
-        {
-            ::vigil::LogSystem::Shutdown();
-            VIGIL_ASSERT(false);
-        },
-        "Assertion failed");
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_ASSERT(false));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_ASSERT_MSG(false, "context {}", 1));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_VERIFY(false));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_VERIFY_MSG(false, "context {}", 1));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_UNREACHABLE_ASSERT());
+
+    EXPECT_ASSERT_DEATH("Assertion failed", int* p = nullptr; VIGIL_ASSERT_NOT_NULL(p));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_ASSERT_IN_RANGE(150, 0, 100));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_ASSERT_IN_RANGE(-1, 0, 100));
+    EXPECT_ASSERT_DEATH("Assertion failed", VIGIL_ASSERT_IN_RANGE(1.5, 0.0, 1.0));
 }
 
-TEST(AssertTest, AssertNotNullTerminatesOnNullPointer)
+TEST(AssertDeathTest, FailureReportDescribesTheProblem)
 {
-    EXPECT_DEATH(
-        {
-            ::vigil::LogSystem::Shutdown();
-            int* ptr = nullptr;
-            VIGIL_ASSERT_NOT_NULL(ptr);
-        },
-        "Assertion failed");
+    // The asserted expression and the formatted user message.
+    EXPECT_ASSERT_DEATH("x == 0",             int x = 42; VIGIL_ASSERT(x == 0));
+    EXPECT_ASSERT_DEATH("Expected 0, got 42", int x = 42; VIGIL_ASSERT_MSG(x == 0, "Expected 0, got {}", x));
+
+    // Where it happened.
+    EXPECT_ASSERT_DEATH("test_assert.cpp", VIGIL_ASSERT(false));
+
+    // The messages generated by the specialised helpers.
+    EXPECT_ASSERT_DEATH("must not be null", int* ptr = nullptr; VIGIL_ASSERT_NOT_NULL(ptr));
+    EXPECT_ASSERT_DEATH("out of range",     VIGIL_ASSERT_IN_RANGE(150, 0, 100));
+    EXPECT_ASSERT_DEATH("150",              VIGIL_ASSERT_IN_RANGE(150, 0, 100));
+    EXPECT_ASSERT_DEATH("Unreachable",      VIGIL_UNREACHABLE_ASSERT());
 }
 
-TEST(AssertTest, AssertNotNullPassesForNonNullPointer)
+TEST(AssertDeathTest, UsingTheLoggerBeforeInitIsReportedAsMisuse)
 {
-    int value = 42;
-    int* ptr  = &value;
-    EXPECT_NO_FATAL_FAILURE(VIGIL_ASSERT_NOT_NULL(ptr));
-}
-
-TEST(AssertTest, AssertInRangeTerminatesWhenValueIsOutOfRange)
-{
-    EXPECT_DEATH(
-        {
-            ::vigil::LogSystem::Shutdown();
-            VIGIL_ASSERT_IN_RANGE(150, 0, 100);
-        },
-        "Assertion failed");
-}
-
-TEST(AssertTest, AssertInRangePassesForBoundaryValues)
-{
-    EXPECT_NO_FATAL_FAILURE(VIGIL_ASSERT_IN_RANGE(0,   0, 100));
-    EXPECT_NO_FATAL_FAILURE(VIGIL_ASSERT_IN_RANGE(100, 0, 100));
-    EXPECT_NO_FATAL_FAILURE(VIGIL_ASSERT_IN_RANGE(50,  0, 100));
-}
-
-TEST(AssertTest, UnreachableAssertTerminatesProcess)
-{
-    EXPECT_DEATH(
-        {
-            ::vigil::LogSystem::Shutdown();
-            VIGIL_UNREACHABLE_ASSERT();
-        },
-        "Assertion failed");
+    EXPECT_ASSERT_DEATH("called before Init", ::vigil::Info("dropped"));
+    EXPECT_ASSERT_DEATH("called before Init", ::vigil::Info("dropped {}", 1));
+    EXPECT_ASSERT_DEATH("called before Init", VIGIL_LOG_INFO("dropped"));
+    EXPECT_ASSERT_DEATH("called before Init",
+                        VIGIL_LOG_NAMED("net", ::vigil::LogLevel::Error, "dropped"));
 }
 
 #endif // VIGIL_ENABLE_ASSERTS

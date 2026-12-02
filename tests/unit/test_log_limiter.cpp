@@ -51,7 +51,7 @@ TEST(LogLimiterTest, LogOnceTracksEachKeyIndependently)
 
 TEST(LogLimiterTest, LogOnceWritesExactlyOneMessageRegardlessOfCallCount)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     const std::string key = "LogOnceWritesExactlyOneMessage";
@@ -64,7 +64,7 @@ TEST(LogLimiterTest, LogOnceWritesExactlyOneMessageRegardlessOfCallCount)
 
 TEST(LogLimiterTest, LogOnceMessageContentIsPreservedOnFirstWrite)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     const std::string key = "LogOnceMessageContentIsPreserved";
@@ -101,7 +101,7 @@ TEST(LogLimiterTest, LogTTLShouldLogAllowsLoggingAfterTTLExpires)
 
 TEST(LogLimiterTest, LogTTLWritesExactlyOneMessagePerWindow)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     const std::string key = "LogTTLWritesExactlyOneMessagePerWindow";
@@ -124,7 +124,7 @@ TEST(LogLimiterTest, LogTTLTracksEachKeyIndependently)
 
 TEST(LogLimiterTest, LogTTLWritesTwoMessagesAcrossTwoWindows)
 {
-    vigil::test::ScopedRegistry registry({});
+    vigil::test::ScopedRegistry registry;
     auto sink = vigil::test::AttachTestSink(LogSystem::Main());
 
     const std::string key   = "LogTTLWritesTwoMessagesAcrossTwoWindows";

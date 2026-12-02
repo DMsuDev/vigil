@@ -15,471 +15,326 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace vigil;
+using vigil::test::AttachTestSink;
+using vigil::test::ScopedRegistry;
+
+namespace {
+
+/// One OnLevelChange event, with the name copied (the event only holds a view).
+struct LevelRecord {
+    std::string Name;
+    LogLevel    Old;
+    LogLevel    New;
+};
+
+/// Registers an OnLevelChange hook that appends every event to @p out.
+void RecordLevelChanges(std::vector<LevelRecord>& out)
+{
+    LogSystem::SetOnLevelChange([&out](const LevelChangeEvent& e) {
+        out.push_back({ std::string{e.LoggerName}, e.OldLevel, e.NewLevel });
+    });
+}
+
+/// Registers an OnFlush hook that appends every flushed logger name to @p out.
+void RecordFlushes(std::vector<std::string>& out)
+{
+    LogSystem::SetOnFlush([&out](const FlushEvent& e) {
+        out.emplace_back(e.LoggerName);
+    });
+}
+
+void ExpectChange(const LevelRecord& record, std::string_view name, LogLevel from, LogLevel to)
+{
+    EXPECT_EQ(record.Name, name);
+    EXPECT_EQ(record.Old,  from);
+    EXPECT_EQ(record.New,  to);
+}
+
+} // namespace
 
 // =============================================================================
 // OnMessage
 // =============================================================================
 
-TEST(HooksTest, OnMessageReceivesEveryLoggedMessageWithCorrectFields)
+TEST(HooksTest, OnMessageReceivesEveryEmittedMessage)
 {
-    LogSystemConfig config;
-    config.Name = "hooks_message";
-    vigil::test::ScopedRegistry registry(config);
+    ScopedRegistry registry("hooks_message");
+
+    // Loggers created before and after the hook are both covered.
+    auto& before = LogSystem::Create("before");
 
     std::vector<LogMessageEvent> received;
     LogSystem::SetOnMessage([&](const LogMessageEvent& e) { received.push_back(e); });
 
-    auto& named = LogSystem::Create("Network");
-    LogSystem::Main().Info("main message {}", 1);
-    named.Warn("network warning");
+    auto& after = LogSystem::Create("after");
 
-    ASSERT_EQ(received.size(), 2u);
+    LogSystem::Main().Info("main message {}", 1);
+    before.Warn("from before");
+    after.Error("from after");
+
+    ASSERT_EQ(received.size(), 3u);
 
     EXPECT_EQ(received[0].Level,      LogLevel::Info);
-    EXPECT_EQ(received[0].Message,    "main message 1");
+    EXPECT_EQ(received[0].Message,    "main message 1"); // raw text, no log pattern
     EXPECT_EQ(received[0].LoggerName, "hooks_message");
 
     EXPECT_EQ(received[1].Level,      LogLevel::Warn);
-    EXPECT_EQ(received[1].LoggerName, "Network");
+    EXPECT_EQ(received[1].LoggerName, "before");
+
+    EXPECT_EQ(received[2].Level,      LogLevel::Error);
+    EXPECT_EQ(received[2].LoggerName, "after");
 }
 
-TEST(HooksTest, OnMessageIsNotCalledForFilteredMessages)
+TEST(HooksTest, OnMessageIsSkippedForFilteredMessagesAndCanBeReplacedOrCleared)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    size_t callCount = 0;
-    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++callCount; });
+    std::size_t first = 0, second = 0;
 
+    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++first; });
     LogSystem::Main().SetLevel(LogLevel::Error);
-    LogSystem::Main().Info("below level — must not fire hook");
+    LogSystem::Main().Info("below the level: no event");
+    EXPECT_EQ(first, 0u);
 
-    EXPECT_EQ(callCount, 0u);
-}
-
-TEST(HooksTest, SetOnMessageReplacesThePreviousCallback)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t firstCount  = 0;
-    size_t secondCount = 0;
-
-    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++firstCount; });
+    LogSystem::Main().SetLevel(LogLevel::Trace);
     LogSystem::Main().Info("first");
 
-    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++secondCount; });
+    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++second; });
     LogSystem::Main().Info("second");
 
     LogSystem::SetOnMessage(nullptr);
-    LogSystem::Main().Info("third — no hook");
+    LogSystem::Main().Info("no hook");
 
-    EXPECT_EQ(firstCount,  1u);
-    EXPECT_EQ(secondCount, 1u);
-}
-
-TEST(HooksTest, OnMessageFiresForNamedLoggersCreatedBeforeAndAfterHookRegistration)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t count = 0;
-    auto& before = LogSystem::Create("before");
-    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++count; });
-    auto& after  = LogSystem::Create("after");
-
-    before.Info("from before");
-    after.Info("from after");
-
-    EXPECT_EQ(count, 2u);
+    EXPECT_EQ(first,  1u);
+    EXPECT_EQ(second, 1u);
 }
 
 // =============================================================================
 // OnLevelChange
 // =============================================================================
 
-TEST(HooksTest, DefaultLevelChangeEventHasInitializedLevels)
+TEST(HooksTest, OnLevelChangeReportsTheLoggerAndBothLevels)
 {
-    LevelChangeEvent event;
+    ScopedRegistry registry("app");
 
-    EXPECT_EQ(event.OldLevel, LogLevel::Trace);
-    EXPECT_EQ(event.NewLevel, LogLevel::Trace);
+    std::vector<LevelRecord> changes;
+    RecordLevelChanges(changes);
+
+    auto& network = LogSystem::Create("Network");
+
+    network.SetLevel(LogLevel::Warn);                  // through the logger
+    LogSystem::SetLevel("Network", LogLevel::Error);   // through the system
+    LogSystem::Main().SetLevel(LogLevel::Critical);    // main logger
+    LogSystem::Main().SetLevel(LogLevel::Critical);    // same level: still fires
+
+    ASSERT_EQ(changes.size(), 4u);
+    ExpectChange(changes[0], "Network", LogLevel::Trace, LogLevel::Warn);
+    ExpectChange(changes[1], "Network", LogLevel::Warn,  LogLevel::Error);
+    ExpectChange(changes[2], "app",     LogLevel::Trace, LogLevel::Critical);
+    ExpectChange(changes[3], "app",     LogLevel::Critical, LogLevel::Critical);
 }
 
-TEST(HooksTest, OnLevelChangeReceivesOldAndNewLevelWithLoggerName)
+TEST(HooksTest, GlobalLevelChangeFiresOnceWithAnEmptyName)
 {
-    LogSystemConfig config;
-    config.Name = "hooks_level";
-    vigil::test::ScopedRegistry registry(config);
+    ScopedRegistry registry;
 
-    size_t    changeCount = 0;
-    LogLevel  capturedOld = LogLevel::Off;
-    LogLevel  capturedNew = LogLevel::Off;
-    std::string capturedName;
-
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent& e) {
-        ++changeCount;
-        capturedOld  = e.OldLevel;
-        capturedNew  = e.NewLevel;
-        capturedName = e.LoggerName;
-    });
-
-    LogSystem::Create("Network");
-    LogSystem::SetLevel("Network", LogLevel::Error);
-
-    EXPECT_EQ(changeCount,   1u);
-    EXPECT_EQ(capturedName,  "Network");
-    EXPECT_EQ(capturedOld,   LogLevel::Trace); // default after Init
-    EXPECT_EQ(capturedNew,   LogLevel::Error);
-}
-
-TEST(HooksTest, LoggerSetLevelFiresOnLevelChange)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t      changeCount = 0;
-    LogLevel    capturedOld = LogLevel::Off;
-    LogLevel    capturedNew = LogLevel::Off;
-    std::string capturedName;
-
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent& e) {
-        ++changeCount;
-        capturedOld  = e.OldLevel;
-        capturedNew  = e.NewLevel;
-        capturedName = e.LoggerName;
-    });
-
-    auto& logger = LogSystem::Create("Network");
-    logger.SetLevel(LogLevel::Warn);
-
-    EXPECT_EQ(changeCount,  1u);
-    EXPECT_EQ(capturedName, "Network");
-    EXPECT_EQ(capturedOld,  LogLevel::Trace);
-    EXPECT_EQ(capturedNew,  LogLevel::Warn);
-
-    LogSystem::SetLevel("Network", LogLevel::Error);
-    EXPECT_EQ(changeCount,  2u);
-    EXPECT_EQ(capturedOld,  LogLevel::Warn);
-    EXPECT_EQ(capturedNew,  LogLevel::Error);
-
-    logger.SetLevel(LogLevel::Critical);
-    EXPECT_EQ(changeCount,  3u);
-    EXPECT_EQ(capturedOld,  LogLevel::Error);
-    EXPECT_EQ(capturedNew,  LogLevel::Critical);
-}
-
-TEST(HooksTest, SetLevelInsideOnMessageAppliesLevelWithoutFiringOnLevelChange)
-{
-    vigil::test::ScopedRegistry registry({});
-    auto& logger = LogSystem::Main();
-
-    size_t changeCount = 0;
-    LogLevel capturedOld = LogLevel::Off;
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent& event) {
-        ++changeCount;
-        capturedOld = event.OldLevel;
-    });
-    LogSystem::SetOnMessage([&logger](const LogMessageEvent&) {
-        logger.SetLevel(LogLevel::Error);
-    });
-
-    logger.Info("trigger");
-
-    EXPECT_EQ(logger.GetLevel(), LogLevel::Error);
-    EXPECT_EQ(changeCount, 0u);
-
-    logger.SetLevel(LogLevel::Warn);
-    EXPECT_EQ(changeCount, 1u);
-    EXPECT_EQ(capturedOld, LogLevel::Error);
-}
-
-TEST(HooksTest, NestedLevelChangesDoNotReenterOnLevelChange)
-{
-    vigil::test::ScopedRegistry registry({});
-    auto& logger = LogSystem::Create("Network");
-    size_t changeCount = 0;
-
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) {
-        ++changeCount;
-        if (changeCount == 1)
-        {
-            logger.SetLevel(LogLevel::Error);
-            LogSystem::SetLevel("Network", LogLevel::Critical);
-            LogSystem::SetGlobalLevel(LogLevel::Warn);
-        }
-    });
-
-    logger.SetLevel(LogLevel::Info);
-    EXPECT_EQ(changeCount, 1u);
-    EXPECT_EQ(logger.GetLevel(), LogLevel::Warn);
-    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Warn);
-
-    LogSystem::SetLevel("Network", LogLevel::Error);
-    EXPECT_EQ(changeCount, 2u);
-}
-
-TEST(HooksTest, LevelChangeCallbackGuardIsRestoredAfterException)
-{
-    vigil::test::ScopedRegistry registry({});
-    size_t changeCount = 0;
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) {
-        if (++changeCount == 1)
-            throw std::runtime_error("callback failure");
-    });
-
-    EXPECT_THROW(LogSystem::Main().SetLevel(LogLevel::Warn), std::runtime_error);
-    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Warn);
-    LogSystem::Main().SetLevel(LogLevel::Error);
-    EXPECT_EQ(changeCount, 2u);
-}
-
-TEST(HooksTest, SettingTheSameLevelStillFiresOnLevelChange)
-{
-    vigil::test::ScopedRegistry registry({});
-    size_t changeCount = 0;
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) { ++changeCount; });
-
-    LogSystem::Main().SetLevel(LogLevel::Warn);
-    LogSystem::Main().SetLevel(LogLevel::Warn);
-
-    EXPECT_EQ(changeCount, 2u);
-}
-
-TEST(HooksTest, SilentAndNotifiedLevelChangesCanRunConcurrently)
-{
-    LogSystemConfig config;
-    config.ConsoleLevel = LogLevel::Off;
-    vigil::test::ScopedRegistry registry(config);
-    auto& trigger = LogSystem::Main();
-    auto& target = LogSystem::Create("Network");
-    constexpr int iterations = 500;
-    std::atomic<bool> start{false};
-    int messageCount = 0;
-    int changeCount = 0;
-
-    LogSystem::SetOnMessage([&](const LogMessageEvent&) {
-        target.SetLevel(LogLevel::Error);
-        ++messageCount;
-    });
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) { ++changeCount; });
-
-    std::thread messages([&] {
-        while (!start.load()) std::this_thread::yield();
-        for (int i = 0; i < iterations; ++i)
-            trigger.Info("trigger");
-    });
-    std::thread changes([&] {
-        while (!start.load()) std::this_thread::yield();
-        for (int i = 0; i < iterations; ++i)
-            target.SetLevel(LogLevel::Warn);
-    });
-    start.store(true);
-    messages.join();
-    changes.join();
-
-    EXPECT_EQ(messageCount, iterations);
-    EXPECT_EQ(changeCount, iterations);
-}
-
-TEST(HooksTest, SetGlobalLevelFiresOnLevelChangeForEveryLogger)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t   changeCount = 0;
-    LogLevel capturedOld = LogLevel::Off;
-    LogLevel capturedNew = LogLevel::Off;
-
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent& e) {
-        ++changeCount;
-        capturedOld = e.OldLevel;
-        capturedNew = e.NewLevel;
-    });
+    std::vector<LevelRecord> changes;
+    RecordLevelChanges(changes);
 
     LogSystem::Create("A");
     LogSystem::Create("B");
+
     LogSystem::SetGlobalLevel(LogLevel::Warn);
-
-    EXPECT_EQ(changeCount,  1u);
-    EXPECT_EQ(capturedOld,  LogLevel::Trace);
-    EXPECT_EQ(capturedNew,  LogLevel::Warn);
-
     LogSystem::SetGlobalLevel(LogLevel::Error);
-    EXPECT_EQ(changeCount,  2u);
-    EXPECT_EQ(capturedOld,  LogLevel::Warn);
-    EXPECT_EQ(capturedNew,  LogLevel::Error);
+
+    ASSERT_EQ(changes.size(), 2u); // one event per call, not per logger
+    ExpectChange(changes[0], "", LogLevel::Trace, LogLevel::Warn);
+    ExpectChange(changes[1], "", LogLevel::Warn,  LogLevel::Error);
+}
+
+TEST(HooksTest, LevelChangesInsideOnMessageAreAppliedSilently)
+{
+    ScopedRegistry registry;
+    auto& logger = LogSystem::Main();
+
+    std::vector<LevelRecord> changes;
+    RecordLevelChanges(changes);
+    LogSystem::SetOnMessage([&](const LogMessageEvent&) { logger.SetLevel(LogLevel::Error); });
+
+    logger.Info("trigger");
+
+    EXPECT_EQ(logger.GetLevel(), LogLevel::Error); // applied...
+    EXPECT_TRUE(changes.empty());                  // ...but not reported
+
+    logger.SetLevel(LogLevel::Warn);               // outside the hook: reported again
+    ASSERT_EQ(changes.size(), 1u);
+    EXPECT_EQ(changes[0].Old, LogLevel::Error);
+}
+
+TEST(HooksTest, EventsStartWithTraceLevels)
+{
+    const LevelChangeEvent event;
+
+    EXPECT_EQ(event.OldLevel, LogLevel::Trace);
+    EXPECT_EQ(event.NewLevel, LogLevel::Trace);
 }
 
 // =============================================================================
 // OnFlush
 // =============================================================================
 
-TEST(HooksTest, OnFlushIsCalledWithTheCorrectLoggerName)
+TEST(HooksTest, OnFlushReportsEveryFlushedLogger)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry("app");
 
-    size_t      flushCount = 0;
-    std::string flushedName;
-
-    LogSystem::SetOnFlush([&](const FlushEvent& e) {
-        ++flushCount;
-        flushedName = e.LoggerName;
-    });
-
-    LogSystem::Create("Network");
-    LogSystem::Flush("Network");
-
-    EXPECT_EQ(flushCount,   1u);
-    EXPECT_EQ(flushedName,  "Network");
-}
-
-TEST(HooksTest, FlushAllFiresOnFlushForEachLogger)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t flushCount = 0;
-    LogSystem::SetOnFlush([&](const FlushEvent&) { ++flushCount; });
+    std::vector<std::string> flushed;
+    RecordFlushes(flushed);
 
     LogSystem::Create("A");
     LogSystem::Create("B");
-    LogSystem::FlushAll(); // main + A + B = 3
 
-    EXPECT_EQ(flushCount, 3u);
+    LogSystem::Flush("A");
+    ASSERT_EQ(flushed.size(), 1u);
+    EXPECT_EQ(flushed[0], "A");
+
+    LogSystem::Flush("never_existed"); // unknown logger: no event
+    EXPECT_EQ(flushed.size(), 1u);
+
+    flushed.clear();
+    LogSystem::FlushAll();             // one event per logger, main included
+
+    std::sort(flushed.begin(), flushed.end());
+    EXPECT_EQ(flushed, (std::vector<std::string>{ "A", "B", "app" }));
 }
 
 // =============================================================================
-// OnShutdown
+// OnShutdown, SetHooks and ClearHooks
 // =============================================================================
 
-TEST(HooksTest, OnShutdownIsCalledExactlyOnce)
+TEST(HooksTest, OnShutdownRunsOnceBeforeTeardown)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    size_t shutdownCount = 0;
-    LogHooks hooks;
-    hooks.OnShutdown = [&] { ++shutdownCount; };
-    LogSystem::SetHooks(std::move(hooks));
+    std::size_t count         = 0;
+    bool        wasInitialized = false;
 
-    LogSystem::Shutdown();
-    EXPECT_EQ(shutdownCount, 1u);
-
-    // A second Shutdown() must be a no-op with respect to the callback.
-    LogSystem::Shutdown();
-    EXPECT_EQ(shutdownCount, 1u);
-}
-
-// =============================================================================
-// ClearHooks
-// =============================================================================
-
-TEST(HooksTest, ClearHooksRemovesAllCallbacks)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t count = 0;
-    LogSystem::SetOnMessage([&](const LogMessageEvent&) { ++count; });
-    LogSystem::ClearHooks();
-    LogSystem::Main().Info("not observed");
-
-    EXPECT_EQ(count, 0u);
-}
-
-// =============================================================================
-// Aggregate SetHooks
-// =============================================================================
-
-TEST(HooksTest, SetHooksRegistersAllCallbacksAtOnce)
-{
-    LogSystemConfig config;
-    config.Name = "hooks_aggregate";
-    vigil::test::ScopedRegistry registry(config);
-
-    size_t msgCount   = 0;
-    bool   shutdown   = false;
-
-    LogHooks hooks;
-    hooks.OnMessage  = [&](const LogMessageEvent&) { ++msgCount; };
-    hooks.OnShutdown = [&] { shutdown = true; };
-    LogSystem::SetHooks(std::move(hooks));
-
-    LogSystem::Main().Info("hello");
-    EXPECT_EQ(msgCount, 1u);
-
-    LogSystem::Shutdown();
-    EXPECT_TRUE(shutdown);
-}
-
-// =============================================================================
-// Reentrancy: OnFlush
-// =============================================================================
-
-TEST(HooksTest, FlushAllInsideOnFlushDoesNotRecurse)
-{
-    vigil::test::ScopedRegistry registry({});
-    LogSystem::Create("A");
-
-    size_t flushCount = 0;
-    LogSystem::SetOnFlush([&](const FlushEvent&) {
-        ++flushCount;
-        LogSystem::FlushAll(); // nested: flushes, but must not re-fire OnFlush
+    LogSystem::SetOnShutdown([&] {
+        ++count;
+        wasInitialized = LogSystem::IsInitialized();
     });
 
-    LogSystem::FlushAll(); // main + A = 2 events
+    LogSystem::Shutdown();
+    LogSystem::Shutdown(); // second call is a no-op for the hook
 
-    EXPECT_EQ(flushCount, 2u);
+    EXPECT_EQ(count, 1u);
+    EXPECT_TRUE(wasInitialized);
+    EXPECT_FALSE(LogSystem::IsInitialized());
 }
 
-TEST(HooksTest, FlushByNameInsideOnFlushStillFlushesButDoesNotRecurse)
+TEST(HooksTest, SetHooksRegistersEverythingAndClearHooksRemovesEverything)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
+
+    std::size_t messages = 0, levels = 0, flushes = 0, shutdowns = 0;
+
+    const auto exercise = [] {
+        LogSystem::Main().Info("message");
+        LogSystem::Main().SetLevel(LogLevel::Trace);
+        LogSystem::Main().Flush();   // not observed: only the system-level flush is
+        LogSystem::FlushAll();
+    };
+
+    LogHooks hooks;
+    hooks.OnMessage     = [&](const LogMessageEvent&)     { ++messages; };
+    hooks.OnLevelChange = [&](const LevelChangeEvent&)    { ++levels; };
+    hooks.OnFlush       = [&](const FlushEvent&)          { ++flushes; };
+    hooks.OnShutdown    = [&]                             { ++shutdowns; };
+    LogSystem::SetHooks(std::move(hooks));
+
+    exercise();
+    EXPECT_EQ(messages, 1u);
+    EXPECT_EQ(levels,   1u);
+    EXPECT_EQ(flushes,  1u);
+
+    LogSystem::ClearHooks();
+    exercise();
+    EXPECT_EQ(messages, 1u);
+    EXPECT_EQ(levels,   1u);
+    EXPECT_EQ(flushes,  1u);
+
+    LogSystem::Shutdown();
+    EXPECT_EQ(shutdowns, 0u); // cleared before it could fire
+}
+
+// =============================================================================
+// Reentrancy: a hook calling back into LogSystem
+// =============================================================================
+
+TEST(HooksTest, ALevelChangeInsideOnLevelChangeDoesNotRecurse)
+{
+    ScopedRegistry registry;
+    auto& network = LogSystem::Create("Network");
+
+    std::size_t count = 0;
+    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) {
+        if (++count == 1)
+        {
+            network.SetLevel(LogLevel::Error);
+            LogSystem::SetLevel("Network", LogLevel::Critical);
+            LogSystem::SetGlobalLevel(LogLevel::Warn);
+        }
+    });
+
+    network.SetLevel(LogLevel::Info);
+
+    EXPECT_EQ(count, 1u);                                   // nested changes: not reported
+    EXPECT_EQ(network.GetLevel(), LogLevel::Warn);          // ...but all applied, in order
+    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Warn);
+
+    LogSystem::SetLevel("Network", LogLevel::Error);        // guard released afterwards
+    EXPECT_EQ(count, 2u);
+}
+
+TEST(HooksTest, AFlushInsideOnFlushStillFlushesButDoesNotRecurse)
+{
+    ScopedRegistry registry;
 
     auto& named = LogSystem::Create("Network");
-    auto  sink  = vigil::test::AttachTestSink(named);
+    auto  sink  = AttachTestSink(named);
 
-    size_t flushCount = 0;
+    std::size_t count = 0;
     LogSystem::SetOnFlush([&](const FlushEvent&) {
-        ++flushCount;
+        ++count;
         LogSystem::Flush("Network");
+        LogSystem::FlushAll();
     });
 
     LogSystem::Flush("Network");
 
-    EXPECT_EQ(flushCount, 1u);
-    EXPECT_EQ(sink->flush_counter(), 2u); // outer flush + nested flush both happened
+    EXPECT_EQ(count, 1u);
+    EXPECT_EQ(sink->flush_counter(), 3u); // outer + the two nested flushes, silent
 }
 
-TEST(HooksTest, FlushCallbackGuardIsRestoredAfterException)
+TEST(HooksTest, AShutdownInsideOnShutdownIsIgnored)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    size_t count = 0;
-    LogSystem::SetOnFlush([&](const FlushEvent&) {
-        if (++count == 1)
-            throw std::runtime_error("callback failure");
-    });
-
-    EXPECT_THROW(LogSystem::FlushAll(), std::runtime_error);
-    LogSystem::FlushAll(); // guard must have been released
-
-    EXPECT_EQ(count, 2u);
-}
-
-// =============================================================================
-// Reentrancy: OnShutdown
-// =============================================================================
-
-TEST(HooksTest, ShutdownInsideOnShutdownIsIgnoredAndOuterShutdownCompletes)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t count = 0;
+    std::size_t count = 0;
     LogSystem::SetOnShutdown([&] {
         ++count;
-        LogSystem::Shutdown(); // nested: must return immediately
-        EXPECT_TRUE(LogSystem::IsInitialized()); // teardown has not run yet
+        LogSystem::Shutdown();                   // nested: returns immediately
+        EXPECT_TRUE(LogSystem::IsInitialized()); // teardown has not happened yet
     });
 
     LogSystem::Shutdown();
@@ -488,79 +343,51 @@ TEST(HooksTest, ShutdownInsideOnShutdownIsIgnoredAndOuterShutdownCompletes)
     EXPECT_FALSE(LogSystem::IsInitialized());
 }
 
-TEST(HooksTest, ShutdownCallbackGuardIsRestoredAfterException)
+TEST(HooksTest, DifferentHooksCanNestButCyclesTerminate)
 {
-    vigil::test::ScopedRegistry registry({});
+    {   // A flush hook may trigger a level change, and that hook still fires.
+        ScopedRegistry registry;
 
-    size_t count = 0;
-    LogSystem::SetOnShutdown([&] {
-        if (++count == 1)
-            throw std::runtime_error("callback failure");
-    });
+        std::size_t levelChanges = 0;
+        LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) { ++levelChanges; });
+        LogSystem::SetOnFlush([&](const FlushEvent&) { LogSystem::SetGlobalLevel(LogLevel::Warn); });
 
-    EXPECT_THROW(LogSystem::Shutdown(), std::runtime_error);
-    EXPECT_TRUE(LogSystem::IsInitialized()); // teardown was aborted
-
-    LogSystem::Shutdown(); // guard released: callback runs again, teardown completes
-
-    EXPECT_EQ(count, 2u);
-    EXPECT_FALSE(LogSystem::IsInitialized());
-}
-
-// =============================================================================
-// Reentrancy: interaction between hooks
-// =============================================================================
-
-TEST(HooksTest, HookNestedInsideADifferentHookStillFires)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t levelChanges = 0;
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) { ++levelChanges; });
-    LogSystem::SetOnFlush([&](const FlushEvent&) {
-        LogSystem::SetGlobalLevel(LogLevel::Warn);
-    });
-
-    LogSystem::FlushAll();
-
-    EXPECT_EQ(levelChanges, 1u);
-}
-
-TEST(HooksTest, CrossHookCycleTerminates)
-{
-    vigil::test::ScopedRegistry registry({});
-
-    size_t levelChanges = 0;
-    size_t flushes      = 0;
-
-    LogSystem::SetGlobalLevel(LogLevel::Error);
-
-    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) {
-        ++levelChanges;
         LogSystem::FlushAll();
-    });
-    LogSystem::SetOnFlush([&](const FlushEvent&) {
-        ++flushes;
-        LogSystem::SetGlobalLevel(LogLevel::Warn);
-    });
 
-    LogSystem::SetGlobalLevel(LogLevel::Info);
+        EXPECT_EQ(levelChanges, 1u);
+    }
+    {   // LevelChange -> Flush -> LevelChange: the second one is suppressed.
+        ScopedRegistry registry;
 
-    // LevelChange -> Flush -> (LevelChange is already active: suppressed).
-    EXPECT_EQ(levelChanges, 1u);
-    EXPECT_EQ(flushes, 1u);
-    EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Warn);
+        std::size_t levelChanges = 0, flushes = 0;
+        LogSystem::SetGlobalLevel(LogLevel::Error);
+
+        LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) {
+            ++levelChanges;
+            LogSystem::FlushAll();
+        });
+        LogSystem::SetOnFlush([&](const FlushEvent&) {
+            ++flushes;
+            LogSystem::SetGlobalLevel(LogLevel::Warn);
+        });
+
+        LogSystem::SetGlobalLevel(LogLevel::Info);
+
+        EXPECT_EQ(levelChanges, 1u);
+        EXPECT_EQ(flushes, 1u);
+        EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Warn); // the nested change was applied
+    }
 }
 
-TEST(HooksTest, ReentrancyGuardIsPerThread)
+TEST(HooksTest, TheReentrancyGuardIsPerThread)
 {
-    vigil::test::ScopedRegistry registry({});
+    ScopedRegistry registry;
 
-    size_t count = 0;
+    std::size_t count = 0;
     LogSystem::SetOnFlush([&](const FlushEvent&) {
         if (++count == 1)
         {
-            // A different thread is not "inside" the hook, so its flush fires it.
+            // Another thread is not "inside" the hook, so its flush fires it.
             std::thread other([] { LogSystem::FlushAll(); });
             other.join();
         }
@@ -569,4 +396,94 @@ TEST(HooksTest, ReentrancyGuardIsPerThread)
     LogSystem::FlushAll();
 
     EXPECT_EQ(count, 2u);
+}
+
+// =============================================================================
+// Exceptions thrown by hooks
+// =============================================================================
+
+TEST(HooksTest, ExceptionsPropagateAndReleaseTheReentrancyGuard)
+{
+    {   // OnLevelChange: the new level is already applied when the hook throws.
+        ScopedRegistry registry;
+
+        std::size_t count = 0;
+        LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) {
+            if (++count == 1) throw std::runtime_error("callback failure");
+        });
+
+        EXPECT_THROW(LogSystem::Main().SetLevel(LogLevel::Warn), std::runtime_error);
+        EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Warn);
+
+        LogSystem::Main().SetLevel(LogLevel::Error); // guard released: fires again
+        EXPECT_EQ(count, 2u);
+    }
+    {   // OnFlush
+        ScopedRegistry registry;
+
+        std::size_t count = 0;
+        LogSystem::SetOnFlush([&](const FlushEvent&) {
+            if (++count == 1) throw std::runtime_error("callback failure");
+        });
+
+        EXPECT_THROW(LogSystem::FlushAll(), std::runtime_error);
+        LogSystem::FlushAll();
+        EXPECT_EQ(count, 2u);
+    }
+    {   // OnShutdown: a throwing hook aborts the teardown.
+        ScopedRegistry registry;
+
+        std::size_t count = 0;
+        LogSystem::SetOnShutdown([&] {
+            if (++count == 1) throw std::runtime_error("callback failure");
+        });
+
+        EXPECT_THROW(LogSystem::Shutdown(), std::runtime_error);
+        EXPECT_TRUE(LogSystem::IsInitialized());
+
+        LogSystem::Shutdown(); // guard released: the hook runs again and teardown completes
+        EXPECT_EQ(count, 2u);
+        EXPECT_FALSE(LogSystem::IsInitialized());
+    }
+}
+
+// =============================================================================
+// Concurrency
+// =============================================================================
+
+TEST(HooksTest, SilentAndNotifiedLevelChangesCanRunConcurrently)
+{
+    ScopedRegistry registry;
+    auto& trigger = LogSystem::Main();
+    auto& target  = LogSystem::Create("Network");
+
+    constexpr int kIterations = 500;
+
+    std::atomic<bool> start{false};
+    std::atomic<int>  messageCount{0};
+    std::atomic<int>  changeCount{0};
+
+    // The hook changes a level while the sink lock is held: applied silently.
+    LogSystem::SetOnMessage([&](const LogMessageEvent&) {
+        target.SetLevel(LogLevel::Error);
+        ++messageCount;
+    });
+    LogSystem::SetOnLevelChange([&](const LevelChangeEvent&) { ++changeCount; });
+
+    const auto run = [&](auto&& body) {
+        return std::thread([&, body] {
+            while (!start.load()) std::this_thread::yield();
+            for (int i = 0; i < kIterations; ++i) body();
+        });
+    };
+
+    std::thread messages = run([&] { trigger.Info("trigger"); });
+    std::thread changes  = run([&] { target.SetLevel(LogLevel::Warn); });
+
+    start.store(true);
+    messages.join();
+    changes.join();
+
+    EXPECT_EQ(messageCount.load(), kIterations);
+    EXPECT_EQ(changeCount.load(),  kIterations); // only the non-silent changes are reported
 }

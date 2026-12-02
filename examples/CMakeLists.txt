@@ -27,6 +27,11 @@ function(vigil_add_example target_name source_file category)
   add_executable(${target_name} "${abs_source_file}")
 
   target_link_libraries(${target_name} PRIVATE vigil::vigil)
+
+  # Examples include "common/example_common.h".
+  target_include_directories(${target_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+
+  # Examples use the same standard as the library.
   target_compile_features(${target_name} PRIVATE cxx_std_17)
 
   # ----------------------------------------------------------------------------
@@ -56,6 +61,7 @@ endfunction()
 
 # Logging Examples
 vigil_add_example(logger_example   "logging/logger_example.cpp"      "Logging")
+vigil_add_example(async_example    "logging/async_example.cpp"       "Logging")
 vigil_add_example(hooks_example    "logging/hooks_example.cpp"       "Logging")
 vigil_add_example(scoped_example   "logging/scoped_example.cpp"      "Logging")
 

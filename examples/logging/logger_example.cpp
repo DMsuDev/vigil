@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 //   _    __ __ _____ ___ __
-//  | |  / / _/ ____/ _/ /
+//  | |  / /  _/ ____/  _/ /
 //  | | / // // / __ / // /     Logging and Diagnostics for C++
 //  | |/ // // /_/ // // /___   https://github.com/DMsuDev/vigil
 //  |___/___/\____/___/_____/
@@ -9,295 +9,290 @@
 //  See LICENSE file in the project root for full license text.
 // -----------------------------------------------------------------------------
 
-#include "vigil/vigil.h"
+#include "common/example_common.h"
 
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <thread>
 
-// Demonstrates Vigil's logging API: initialization, formatting, runtime level
-// control, named loggers, rate limiting, lifecycle hooks, and flush control.
+// Logging API tour: the three ways to log, formatting, named loggers, file
+// sinks, rate limiting, levels, flushing and logger lifecycle.
+// Hooks and async logging have their own examples.
 
-// ============================================================================
-// Example Initialization Macro
-// ============================================================================
+namespace fs = std::filesystem;
 
-#define VIGIL_EXAMPLE_INIT                            \
-    do {                                              \
-        vigil::LogSystemConfig config;                \
-        config.Name = "Example";                      \
-        config.LogDir = "logs/named";                 \
-        config.ConsoleLevel = vigil::LogLevel::Trace; \
-        vigil::LogSystem::Init(config);               \
-    } while (false)
+namespace {
 
-// ============================================================================
-// Demos
-// ============================================================================
+constexpr const char* kLogDir = "logs/logger";
 
-static void Demo_BasicLogging();
-static void Demo_NamedLoggers();
-static void Demo_RateLimiting();
-static void Demo_LevelControl();
-static void Demo_FlushControl();
-static void Demo_LifecycleHooks();
-static void Demo_LoggerLifecycle();
-
-// ============================================================================
-// Entry Point
-// ============================================================================
-
-int main()
+void ReportFile(const char* label, const fs::path& path)
 {
-    std::cout << "==========================================\n";
-    std::cout << "        Vigil Logging API Examples        \n";
-    std::cout << "==========================================\n";
-
-    if (!vigil::EnableUTF8Console())
-    {
-        std::fprintf(stderr,
-            "[Vigil] Failed to enable UTF-8 console support. "
-            "Unicode output may not display correctly.\n");
-    }
-
-    Demo_BasicLogging();
-    Demo_NamedLoggers();
-    Demo_RateLimiting();
-    Demo_LevelControl();
-    Demo_FlushControl();
-    Demo_LifecycleHooks();
-    Demo_LoggerLifecycle();
-
-    return 0;
+    std::cout << "[File] " << label << ": "
+              << (fs::exists(path) ? "exists" : "does not exist") << '\n';
 }
 
+} // namespace
+
 // ============================================================================
-// Demo 1: Basic Logging
+// Demo 1: Three ways to log
 // ============================================================================
 
 static void Demo_BasicLogging()
 {
-    std::cout << "\n--- Demo 1: Basic Logging ---\n";
+    example::Section("Demo 1: Basic Logging");
+    example::LogSession session("Example", kLogDir);
 
-    VIGIL_EXAMPLE_INIT;
-
+    // Free functions: shortest form.
     vigil::Info("Thanks for trying Vigil version {}!", VIGIL_VERSION_FULL);
+    vigil::Warn("Config file not found, using defaults.");
 
-    vigil::Warn("Easy padding in numbers like {:08d}", 42);
-    vigil::Error("Support for int: {0:d};  hex: {0:x};  oct: {0:o}; bin: {0:b}", 42);
-    vigil::Info("Support for floats {:03.2f}", 1.23456);
-    vigil::Info("Positional args are {1} {0}..", "too", "supported");
-    vigil::Info("{:>8} aligned, {:<8} aligned", "right", "left");
+    // Macros: same behavior, but can be removed at compile time (VIGIL_ACTIVE_LOG_LEVEL).
+    VIGIL_LOG_INFO("Listening on port {}", 8080);
 
-    // Convenience macros that forward all calls to the main logger.
-    VIGIL_LOG_INFO("Application '{}' started successfully.", "Vigil Demo");
-    VIGIL_LOG_WARN("Configuration file '{}' was not found. Using default settings.", "config.toml");
-    VIGIL_LOG_ERROR("Failed to connect to '{}:{}'.", "127.0.0.1", 5432);
+    // The Logger object itself.
+    vigil::LogSystem::Main().Error("Failed to open {}", "settings.toml");
 
-    VIGIL_LOG_INFO("Hex: 0x{:X}, Binary: {:b}", 255, 255);
-    VIGIL_LOG_INFO("Pi ≈ {:.3f}", 3.1415926535);
-    VIGIL_LOG_INFO("Build number: {:06}", 42);
-
-    // Check whether a log level is enabled before paying the formatting cost.
-    if (vigil::IsLevelActive(vigil::LogLevel::Debug))
-        vigil::Debug("This level survives compile-time filtering.");
-
-    vigil::LogSystem::Shutdown();
+    // Severity chosen at runtime.
+    vigil::Log(vigil::LogLevel::Warn, "Severity decided at runtime");
 }
 
 // ============================================================================
-// Demo 2: Named Loggers
+// Demo 2: Formatting
+// ============================================================================
+
+static void Demo_Formatting()
+{
+    example::Section("Demo 2: Formatting (fmt syntax)");
+    example::LogSession session("Example", kLogDir);
+
+    vigil::Info("Padding: {:08d}, floats: {:.2f}", 42, 1.23456);
+    vigil::Info("int: {0:d}, hex: {0:x}, oct: {0:o}, bin: {0:b}", 42);
+    vigil::Info("Positional: {1} {0}", "world", "hello");
+    vigil::Info("[{:>8}] [{:<8}] [{:^8}]", "right", "left", "mid");
+    VIGIL_LOG_INFO("Pi ≈ {:.3f}", 3.1415926535);
+
+    // A message without arguments is logged verbatim: braces are not interpreted.
+    vigil::Info("Literal braces stay as they are: {}");
+}
+
+// ============================================================================
+// Demo 3: Named loggers
 // ============================================================================
 
 static void Demo_NamedLoggers()
 {
-    std::cout << "\n--- Demo 2: Named Loggers ---\n";
+    example::Section("Demo 3: Named Loggers");
+    example::LogSession session("Example", kLogDir);
 
-    VIGIL_EXAMPLE_INIT;
-
-    // Simple named logger sharing the main file sink.
+    // Shares the console and the main log file.
     auto& net = vigil::LogSystem::Create("Network");
     net.Info("Connected to server.");
-
-    // Using the named logger through the macro.
     VIGIL_LOG_NAMED("Network", vigil::LogLevel::Warn, "Connection retry attempt #{}", 1);
 
-    // Named logger with a dedicated file sink and custom file level.
-    vigil::LogConfig config;
-    config.Name = "Physics";
-    config.LogFile = "physics.log";
-    config.FileMode = vigil::FileOpenMode::Truncate;
-    config.FileLevel = vigil::LogLevel::Debug;
+    // Own level and own file. Without `File`, a logger shares the main file.
+    vigil::FileSinkConfig file;
+    file.Path  = "physics.log";                 // relative to LogDir
+    file.Mode  = vigil::FileOpenMode::Truncate; // start empty on every run
+    file.Level = vigil::LogLevel::Debug;        // minimum severity written to this file
 
-    vigil::LogSystem::Create(config);
+    vigil::LoggerConfig physics;
+    physics.Name  = "Physics";
+    physics.Level = vigil::LogLevel::Debug;
+    physics.File  = file;
 
-    vigil::LogSystem::Get("Physics").Debug("Simulation step complete.");
+    vigil::LogSystem::Create(physics).Debug("Simulation step complete.");
+    vigil::LogSystem::Get("Physics").Info("Same logger, fetched by name.");
 
-    // Find() returns nullptr instead of throwing when a logger does not exist.
+    // Find() returns nullptr instead of throwing.
     if (auto* audio = vigil::LogSystem::Find("Audio"))
-        audio->Info("Audio subsystem ready.");
+        audio->Info("Audio ready.");
     else
-        VIGIL_LOG_WARN("No 'Audio' logger registered yet.");
-
-    vigil::LogSystem::Shutdown();
+        vigil::Warn("No 'Audio' logger registered yet.");
 }
 
 // ============================================================================
-// Demo 3: Rate Limiting
+// Demo 4: File sinks
+// ============================================================================
+
+static void Demo_FileSinks()
+{
+    example::Section("Demo 4: File Sinks");
+    example::LogSession session("Example", kLogDir);
+
+    const fs::path lazyPath  = fs::path(kLogDir) / "lazy.log";
+    const fs::path eagerPath = fs::path(kLogDir) / "eager.log";
+    std::error_code ec;
+    fs::remove(lazyPath, ec);
+    fs::remove(eagerPath, ec);
+
+    // Lazy (default): the file appears with the first message that reaches it.
+    vigil::FileSinkConfig lazy;
+    lazy.Path = "lazy.log";
+
+    vigil::LoggerConfig lazyConfig;
+    lazyConfig.Name = "Lazy";
+    lazyConfig.File = lazy;
+    auto& lazyLogger = vigil::LogSystem::Create(lazyConfig);
+
+    ReportFile("lazy.log before logging", lazyPath);
+    lazyLogger.Info("First message creates the file.");
+    ReportFile("lazy.log after logging ", lazyPath);
+
+    // Immediate: the file exists as soon as the logger does.
+    vigil::FileSinkConfig eager;
+    eager.Path     = "eager.log";
+    eager.Creation = vigil::FileCreationMode::Immediate;
+
+    vigil::LoggerConfig eagerConfig;
+    eagerConfig.Name = "Eager";
+    eagerConfig.File = eager;
+    vigil::LogSystem::Create(eagerConfig);
+
+    ReportFile("eager.log right after creation", eagerPath);
+
+    // Console and files filter independently.
+    vigil::LogSystem::SetConsoleLevel(vigil::LogLevel::Info);
+    vigil::LogSystem::SetGlobalFileLevel(vigil::LogLevel::Warn);
+
+    VIGIL_LOG_TRACE("Dropped by the console and by the files.");
+    VIGIL_LOG_INFO("Shown on the console only.");
+    VIGIL_LOG_WARN("Shown on the console and written to the files.");
+}
+
+// ============================================================================
+// Demo 5: Rate limiting
 // ============================================================================
 
 static void Demo_RateLimiting()
 {
-    std::cout << "\n--- Demo 3: Rate Limiting ---\n";
-
-    VIGIL_EXAMPLE_INIT;
+    example::Section("Demo 5: Rate Limiting");
+    example::LogSession session("Example", kLogDir);
 
     for (int i = 0; i < 5; ++i)
     {
-        // LogOnce: only the first call with this key ever reaches the sink.
+        // Logged the first time only, for the whole process.
         vigil::LogOncePolicy::LogOnce("startup-warning", vigil::LogLevel::Warn,
-            "This appears only once no matter how many times it's called.");
+            "Appears once, however many times it is called.");
 
-        // LogTTL: re-logs only after the TTL window (0.2 s) has elapsed.
-        vigil::LogTTLPolicy::LogTTL("poll-tick", 0.2, vigil::LogLevel::Trace,
+        // Logged again only after the 0.2 s window has elapsed.
+        vigil::LogTTLPolicy::LogTTL("poll-tick", 0.2, vigil::LogLevel::Info,
             "Polling subsystem status...");
 
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
-    vigil::LogSystem::Shutdown();
+    // The decision alone, without logging.
+    if (vigil::LogOncePolicy::ShouldLog("expensive-diagnostic"))
+        vigil::Info("First time: safe to build an expensive message.");
 }
 
 // ============================================================================
-// Demo 4: Level Control
+// Demo 6: Levels
 // ============================================================================
 
-static void Demo_LevelControl()
+static void Demo_Levels()
 {
-    std::cout << "\n--- Demo 4: Level Control ---\n";
+    example::Section("Demo 6: Levels");
+    example::LogSession session("Example", kLogDir);
 
-    VIGIL_EXAMPLE_INIT;
+    // A logger can start at any level.
+    vigil::LoggerConfig quiet;
+    quiet.Name  = "Quiet";
+    quiet.Level = vigil::LogLevel::Warn;
+    auto& quietLogger = vigil::LogSystem::Create(quiet);
 
-    auto& logger = vigil::LogSystem::Main();
-    vigil::Info("Current level: {}", vigil::ToString(logger.GetLevel()));
+    quietLogger.Info("Dropped: below the logger's level.");
+    quietLogger.Warn("Kept.");
 
-    // Per-logger level: raise the bar so Debug is filtered, then restore.
-    logger.SetLevel(vigil::LogLevel::Info);
-    VIGIL_LOG_DEBUG("This message should not be displayed!");
-    logger.SetLevel(vigil::LogLevel::Trace);
-    VIGIL_LOG_DEBUG("This message should be displayed.");
+    // Per logger, then for every logger at once.
+    auto& main = vigil::LogSystem::Main();
+    vigil::Info("Main logger level: {}", vigil::ToString(main.GetLevel()));
 
-    // SetGlobalLevel() applies the same change to every registered logger at once.
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Info);
-    VIGIL_LOG_DEBUG("This message should not be displayed either!");
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Trace);
-    VIGIL_LOG_DEBUG("This message should be displayed again.");
+    main.SetLevel(vigil::LogLevel::Info);
+    VIGIL_LOG_DEBUG("Dropped.");
+    main.SetLevel(vigil::LogLevel::Trace);
+    VIGIL_LOG_DEBUG("Shown.");
 
-    vigil::LogSystem::Shutdown();
+    vigil::LogSystem::SetLevel("Quiet", vigil::LogLevel::Trace);
+    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Error);
+    VIGIL_LOG_WARN("Dropped: SetGlobalLevel() changed every logger.");
+
+    // Skip expensive work when a severity is compiled out.
+    if (vigil::IsLevelActive(vigil::LogLevel::Debug))
+        vigil::Debug("Built only when Debug survives compile-time filtering.");
 }
 
 // ============================================================================
-// Demo 5: Flush Control
+// Demo 7: Flushing
 // ============================================================================
 
-static void Demo_FlushControl()
+static void Demo_Flushing()
 {
-    std::cout << "\n--- Demo 5: Flush Control ---\n";
-
-    VIGIL_EXAMPLE_INIT;
+    example::Section("Demo 7: Flushing");
+    example::LogSession session("Example", kLogDir);
 
     auto& net = vigil::LogSystem::Create("Network");
     net.Info("Network logger ready.");
 
-    // Per-sink level filtering: file sink raised to Warn, console to Info.
-    vigil::LogSystem::SetGlobalFileLevel(vigil::LogLevel::Warn);
-    vigil::LogSystem::SetConsoleLevel(vigil::LogLevel::Info);
-    VIGIL_LOG_TRACE("Dropped by both sinks.");
-    VIGIL_LOG_INFO("Shown on the console; dropped by the file sink.");
-    VIGIL_LOG_WARN("Shown on console and written to file.");
-
-    // Restore levels and explicitly flush individual and all loggers.
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Trace);
-    vigil::LogSystem::Flush("Network");
-    vigil::LogSystem::FlushAll();
-
-    vigil::LogSystem::Shutdown();
+    // Messages at Warn or above flush automatically; anything else is flushed on request.
+    vigil::LogSystem::Flush("Network");          // one named logger
+    vigil::LogSystem::Main().Flush();            // the main logger
+    vigil::LogSystem::FlushAll();                // main + every named logger
 }
 
 // ============================================================================
-// Demo 6: Lifecycle Hooks
-// ============================================================================
-
-static void Demo_LifecycleHooks()
-{
-    std::cout << "\n--- Demo 6: Lifecycle Hooks ---\n";
-
-    VIGIL_EXAMPLE_INIT;
-
-    // Register hooks to observe logging events without modifying the pipeline.
-    vigil::LogHooks hooks;
-
-    hooks.OnMessage = [](const vigil::LogMessageEvent& e)
-    {
-        std::cout << "[Hook] Message captured at level "
-                << vigil::ToString(e.Level) << ": " << e.Message << "\n";
-    };
-
-    hooks.OnLevelChange = [](const vigil::LevelChangeEvent& e)
-    {
-        std::cout << "[Hook] Logger '" << e.LoggerName << "' level changed from "
-                << vigil::ToString(e.OldLevel) << " to " << vigil::ToString(e.NewLevel) << ".\n";
-    };
-
-    hooks.OnFlush = [](const vigil::FlushEvent& e)
-    {
-        std::cout << "[Hook] Flush triggered on logger '" << e.LoggerName << "'.\n";
-    };
-
-    vigil::LogSystem::SetHooks(hooks);
-
-    vigil::Info("This message will be intercepted by the OnMessage hook.");
-
-    // For demonstration, create another logger and manipulate its level.
-    auto& anotherLogger = vigil::LogSystem::Create("AnotherLogger");
-    anotherLogger.SetLevel(vigil::LogLevel::Info);
-    vigil::LogSystem::SetLevel("AnotherLogger", vigil::LogLevel::Warn);
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Warn);
-    vigil::LogSystem::SetGlobalLevel(vigil::LogLevel::Trace);
-
-    vigil::LogSystem::FlushAll();
-
-    // Hooks can be cleared at any point without affecting the logger state.
-    vigil::LogSystem::ClearHooks();
-    vigil::Info("This message is no longer intercepted.");
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 7: Logger Lifecycle
+// Demo 8: Logger lifecycle
 // ============================================================================
 
 static void Demo_LoggerLifecycle()
 {
-    std::cout << "\n--- Demo 7: Logger Lifecycle ---\n";
+    example::Section("Demo 8: Logger Lifecycle");
+    example::LogSession session("Example", kLogDir);
 
-    VIGIL_EXAMPLE_INIT;
+    vigil::LogSystem::Create("Temporary").Info("Created a temporary logger.");
 
-    auto& tmp = vigil::LogSystem::Create("Temporary");
-    tmp.Info("Created a temporary logger.");
-
-    // Promote a named logger to replace Main().
+    // Promote a named logger to main: it leaves the named registry.
     vigil::LogSystem::SetMain("Temporary");
-    VIGIL_LOG_INFO("This now goes through the promoted 'Temporary' logger.");
+    VIGIL_LOG_INFO("Now logged through the promoted logger.");
+    std::cout << "[OK] 'Temporary' is still findable as a named logger: "
+              << std::boolalpha << (vigil::LogSystem::Find("Temporary") != nullptr) << '\n';
 
-    // Remove loggers whose sinks are no longer needed.
-    // Find() returning nullptr confirms removal was effective.
-    vigil::LogSystem::Remove("Temporary");
-    vigil::LogSystem::Remove("Audio"); // no-op: never created in this demo
+    // Removing frees the name for reuse. Unknown names are ignored.
+    vigil::LogSystem::Create("Scratch");
+    vigil::LogSystem::Remove("Scratch");
+    vigil::LogSystem::Remove("never-created");
+    std::cout << "[OK] 'Scratch' removed: "
+              << (vigil::LogSystem::Find("Scratch") == nullptr) << '\n';
 
-    if (!vigil::LogSystem::Find("Temporary"))
-        std::cout << "[OK] 'Temporary' logger was removed successfully.\n";
+    // Create() needs a name and an initialized system.
+    try
+    {
+        vigil::LogSystem::Create("");
+    }
+    catch (const std::invalid_argument& ex)
+    {
+        std::cout << "[OK] Empty names are rejected: " << ex.what() << '\n';
+    }
+}
 
-    vigil::LogSystem::Shutdown();
+// ============================================================================
+// Entry point
+// ============================================================================
+
+int main()
+{
+    example::Banner("Vigil Logging API Examples");
+    example::EnableUnicode();
+
+    Demo_BasicLogging();
+    Demo_Formatting();
+    Demo_NamedLoggers();
+    Demo_FileSinks();
+    Demo_RateLimiting();
+    Demo_Levels();
+    Demo_Flushing();
+    Demo_LoggerLifecycle();
+
+    return 0;
 }

@@ -54,26 +54,22 @@ std::mutex g_LevelMutex;
 std::atomic<bool> g_Initialized{false};
 
 bool g_Async = false;
+uint32_t g_AsyncQueueSize = 8192;
 
-// spdlog only ever has one shared thread pool; it is created lazily the
-// first time any logger (main or named) actually resolves to asynchronous.
+// spdlog uses a single shared thread pool, created lazily when needed.
 bool g_AsyncPoolReady = false;
-
-FileCreationMode g_FileCreation = FileCreationMode::Immediate;
 
 detail::HooksRegistry g_Hooks;
 
 Shared<Logger> g_MainLogger;
 std::unordered_map<std::string, Shared<Logger>> g_NamedLoggers;
 
-// The file sink created during Init() is kept alive here so that named loggers
-// can share it (i.e. all output goes to the same log file by default).
+// Shared file sink created during Init() so all loggers write to the same file.
 spdlog::sink_ptr g_SharedFileSink;
 spdlog::sink_ptr g_ConsoleSink;
 
-// Directory configured at Init() time. Named loggers inherit this when their
-// own LogDir is empty.
-std::string g_GlobalLogDir;
+// Base directory for relative log paths, fixed at Init().
+std::filesystem::path g_LogDir;
 
 /// @brief Lazily creates spdlog's shared background thread pool, if not already done.
 void EnsureAsyncThreadPool(uint32_t queueSize)
@@ -86,7 +82,7 @@ void EnsureAsyncThreadPool(uint32_t queueSize)
 
 /// @brief Checks initialization state without acquiring the registry mutex.
 /// @param function Name of the calling function, used in the error message.
-void EnsureInitialized(const char* function)
+void ThrowIfNotInitialized(const char* function)
 {
     if (!LogSystem::IsInitialized())
         throw std::logic_error(
@@ -165,28 +161,16 @@ std::string MakeLogFileName(std::string_view stem)
     return std::string{stem} + std::string{kExt};
 }
 
-// Resolves the final log file path from a directory, an explicit file name,
-// and a fallback logger name.
-//
-// If logFile is empty, the file name is derived as MakeLogFileName(name).
-// If logDir is non-empty, it is prepended and created if it does not exist.
-//
-//   ("",     ""          ) -> "Name.log"
-//   ("logs", ""          ) -> "logs/Name.log"
-//   ("",     "custom.log") -> "custom.log"
-//   ("logs", "custom.log") -> "logs/custom.log"
 std::filesystem::path ResolveLogPath(
-    const std::string& logDir,
-    const std::string& logFile,
-    const std::string& name)
+    const std::filesystem::path& logDir,
+    const std::filesystem::path& file,
+    std::string_view             loggerName)
 {
-    std::filesystem::path file =
-        logFile.empty() ? MakeLogFileName(name) : logFile;
+    const std::filesystem::path name =
+        file.empty() ? std::filesystem::path{MakeLogFileName(loggerName)} : file;
 
-    if (logDir.empty())
-        return file;
-
-    return std::filesystem::path(logDir) / file;
+    // operator/ with an absolute rhs replaces the lhs, so absolute paths win.
+    return logDir.empty() ? name : logDir / name;
 }
 
 } // namespace
@@ -264,11 +248,22 @@ spdlog::sink_ptr MakeFileSink(
     }
 }
 
+/// @brief Builds a file sink from its configuration.
+spdlog::sink_ptr MakeSinkFromConfig(
+    const FileSinkConfig&        cfg,
+    const std::filesystem::path& logDir,
+    std::string_view             loggerName)
+{
+    return MakeFileSink(ResolveLogPath(logDir, cfg.Path, loggerName),
+                        cfg.Mode, cfg.Creation, cfg.Level);
+}
+
 /// @brief Builds an spdlog logger (sync or async) from the provided sinks.
 Shared<spdlog::logger> MakeSpdLogger(
     std::string_view              name,
     std::vector<spdlog::sink_ptr> sinks,
-    bool                          async)
+    bool                          async,
+    LogLevel                      level)
 {
     Shared<spdlog::logger> logger;
 
@@ -287,7 +282,7 @@ Shared<spdlog::logger> MakeSpdLogger(
             sinks.begin(), sinks.end());
     }
 
-    logger->set_level(spdlog::level::trace);
+    logger->set_level(detail::ToSpdLevel(level));
     logger->flush_on(spdlog::level::warn);
     spdlog::register_logger(logger);
 
@@ -299,7 +294,8 @@ Shared<detail::LoggerImpl> CreateLoggerImpl(
     std::string_view name,
     spdlog::sink_ptr consoleSink,
     spdlog::sink_ptr fileSink,
-    bool             async)
+    bool             async,
+    LogLevel         level)
 {
     std::vector<spdlog::sink_ptr> sinks;
     sinks.reserve(fileSink ? 2 : 1);
@@ -307,7 +303,7 @@ Shared<detail::LoggerImpl> CreateLoggerImpl(
     if (fileSink)
         sinks.push_back(fileSink);
 
-    auto spdLogger = MakeSpdLogger(name, std::move(sinks), async);
+    auto spdLogger = MakeSpdLogger(name, std::move(sinks), async, level);
 
     return CreateShared<detail::LoggerImpl>(
         std::move(spdLogger),
@@ -353,9 +349,17 @@ void LogSystem::Init(const LogSystemConfig& config)
 
     try
     {
-        g_Async = config.Async;
-        if (g_Async)
-            EnsureAsyncThreadPool(config.AsyncQueueSize);
+        const LoggerConfig& main = config.Main;
+        const std::string mainName =
+            main.Name.empty() ? std::string{"Main"} : main.Name;
+
+        g_Async          = config.Async;
+        g_AsyncQueueSize = config.AsyncQueueSize;
+        g_LogDir         = config.LogDir;
+
+        const bool mainAsync = main.Async.value_or(g_Async);
+        if (mainAsync)
+            EnsureAsyncThreadPool(g_AsyncQueueSize);
 
         const LogLevel consoleLevel = config.ConsoleLevel.value_or(
         #if defined(VIGIL_BUILD_DEBUG)
@@ -364,22 +368,17 @@ void LogSystem::Init(const LogSystemConfig& config)
             LogLevel::Info
         #endif
         );
-
         g_ConsoleSink = MakeConsoleSink(consoleLevel);
 
-        // Store the global log directory so named loggers can inherit it.
-        g_GlobalLogDir = config.LogDir;
+        g_SharedFileSink = MakeSinkFromConfig(
+            main.File.value_or(FileSinkConfig{}), g_LogDir, mainName);
 
-        g_FileCreation     = config.FileCreation;
-        const auto logPath = ResolveLogPath(config.LogDir, config.LogFile, config.Name);
-        g_SharedFileSink   = MakeFileSink(logPath, FileOpenMode::Append,
-                                        g_FileCreation, LogLevel::Trace);
-
-        auto impl    = CreateLoggerImpl(config.Name, g_ConsoleSink, g_SharedFileSink, g_Async);
+        auto impl    = CreateLoggerImpl(mainName, g_ConsoleSink, g_SharedFileSink,
+                                        mainAsync, main.Level);
         g_MainLogger = CreateShared<Logger>(impl);
         spdlog::set_default_logger(impl->SpdLogger());
 
-        if (g_Async)
+        if (mainAsync)
             spdlog::flush_every(std::chrono::seconds(1));
 
         g_Initialized.store(true, std::memory_order_release);
@@ -391,7 +390,7 @@ void LogSystem::Init(const LogSystemConfig& config)
         g_MainLogger.reset();
         g_ConsoleSink.reset();
         g_SharedFileSink.reset();
-        g_GlobalLogDir.clear();
+        g_LogDir.clear();
         g_Async          = false;
         g_AsyncPoolReady = false;
     }
@@ -422,12 +421,12 @@ void LogSystem::Shutdown()
         g_NamedLoggers.clear();
         g_ConsoleSink.reset();
         g_SharedFileSink.reset();
-        g_GlobalLogDir.clear();
+        g_LogDir.clear();
         g_Hooks = {};
         g_Initialized.store(false, std::memory_order_release);
         g_Async = false;
         g_AsyncPoolReady = false;
-        g_FileCreation = FileCreationMode::Immediate;
+        g_AsyncQueueSize = 8192;
     }
 }
 
@@ -491,55 +490,36 @@ void LogSystem::SetOnShutdown(LifecycleCallback callback)
 
 Logger& LogSystem::Create(std::string_view name)
 {
-    std::scoped_lock lock(g_Mutex);
-    EnsureInitialized("Create");
-
-    std::string key{name};
-    if (auto it = g_NamedLoggers.find(key); it != g_NamedLoggers.end())
-        return *it->second;
-
-    auto impl = CreateLoggerImpl(key, g_ConsoleSink, g_SharedFileSink, g_Async);
-    g_Hooks.AttachSinkTo(impl->SpdLogger());
-
-    auto handle      = CreateShared<Logger>(impl);
-    auto [it, _]     = g_NamedLoggers.emplace(std::move(key), std::move(handle));
-    return *it->second;
+    LoggerConfig config;
+    config.Name = std::string{name};
+    return Create(config); // g_Mutex is recursively acquired inside Create
 }
 
-Logger& LogSystem::Create(const LogConfig& config)
+Logger& LogSystem::Create(const LoggerConfig& config)
 {
     std::scoped_lock lock(g_Mutex);
-    EnsureInitialized("Create");
+    ThrowIfNotInitialized("Create");
 
-    std::string key{config.Name};
-    if (auto it = g_NamedLoggers.find(key); it != g_NamedLoggers.end())
+    if (config.Name.empty())
+        throw std::invalid_argument(
+            "[Vigil] LogSystem::Create() requires a non-empty logger name.");
+
+    if (auto it = g_NamedLoggers.find(config.Name); it != g_NamedLoggers.end())
         return *it->second;
 
-    // Named loggers inherit the global log directory when their own is empty.
-    const std::string& effectiveDir =
-        config.LogDir.empty() ? g_GlobalLogDir : config.LogDir;
-
-    // Give this logger its own file sink when it needs a distinct path or file-level
-    // threshold; otherwise share the main sink (whose level was fixed at Init()).
+    // A dedicated file exists only if one was requested explicitly.
     spdlog::sink_ptr fileSink = g_SharedFileSink;
-    if (!config.LogFile.empty() || !effectiveDir.empty() || config.FileLevel.has_value() || config.FileCreation.has_value())
-    {
-        const auto logPath = ResolveLogPath(effectiveDir, config.LogFile, config.Name);
-        const LogLevel fileLevel = config.FileLevel.value_or(LogLevel::Trace);
-        const FileCreationMode creation = config.FileCreation.value_or(g_FileCreation);
-        fileSink = MakeFileSink(logPath, config.FileMode, creation, fileLevel);
-    }
+    if (config.File)
+        fileSink = MakeSinkFromConfig(*config.File, g_LogDir, config.Name);
 
-    // Falls back to the global async setting when the logger doesn't override it.
-    const bool effectiveAsync = config.Async.value_or(g_Async);
-    if (effectiveAsync)
-        EnsureAsyncThreadPool(config.AsyncQueueSize.value_or(8192));
+    const bool async = config.Async.value_or(g_Async);
+    if (async)
+        EnsureAsyncThreadPool(g_AsyncQueueSize);
 
-    auto impl    = CreateLoggerImpl(key, g_ConsoleSink, fileSink, effectiveAsync);
+    auto impl = CreateLoggerImpl(config.Name, g_ConsoleSink, fileSink, async, config.Level);
     g_Hooks.AttachSinkTo(impl->SpdLogger());
 
-    auto handle  = CreateShared<Logger>(impl);
-    auto [it, _] = g_NamedLoggers.emplace(std::move(key), std::move(handle));
+    auto [it, _] = g_NamedLoggers.emplace(config.Name, CreateShared<Logger>(impl));
     return *it->second;
 }
 
@@ -584,14 +564,14 @@ bool LogSystem::IsInitialized() noexcept
 Logger& LogSystem::Main()
 {
     std::scoped_lock lock(g_Mutex);
-    EnsureInitialized("Main");
+    ThrowIfNotInitialized("Main");
     return *g_MainLogger;
 }
 
 Logger& LogSystem::Get(std::string_view name)
 {
     std::scoped_lock lock(g_Mutex);
-    EnsureInitialized("Get");
+    ThrowIfNotInitialized("Get");
 
     auto it = g_NamedLoggers.find(std::string{name});
     if (it != g_NamedLoggers.end())

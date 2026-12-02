@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 //   _    __ __ _____ ___ __
-//  | |  / / _/ ____/ _/ /
+//  | |  / /  _/ ____/  _/ /
 //  | | / // // / __ / // /     Logging and Diagnostics for C++
 //  | |/ // // /_/ // // /___   https://github.com/DMsuDev/vigil
 //  |___/___/\____/___/_____/
@@ -9,245 +9,185 @@
 //  See LICENSE file in the project root for full license text.
 // -----------------------------------------------------------------------------
 
-#include "vigil/vigil.h"
-
-// ScopedLogger is included transitively via "vigil/vigil.h".
-// #include "vigil/logging/scoped_logger.h"
+#include "common/example_common.h"
 
 #include <chrono>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <thread>
 
-// Demonstrates ScopedLogger: automatic entry/exit trace logging with elapsed
-// time for both named scopes and function instrumentation.
+// Scoped logging: automatic entry/exit messages with elapsed time.
+// Requires VIGIL_ENABLE_SCOPED_LOG (on by default in Debug builds).
+
+namespace {
+
+constexpr const char* kLogDir = "logs/scoped";
+
+void Work(int milliseconds)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+}
+
+} // namespace
 
 // ============================================================================
-// Example Initialization Macro
+// Demo 1: Function and nested scopes
 // ============================================================================
 
-#define VIGIL_EXAMPLE_INIT                            \
-    do {                                              \
-        vigil::LogSystemConfig config;                \
-        config.Name = "ScopedExample";                \
-        config.LogDir = "logs/scoped";                \
-        config.ConsoleLevel = vigil::LogLevel::Trace; \
-        vigil::LogSystem::Init(config);               \
-    } while (false)
+static void Demo_FunctionAndNestedScopes()
+{
+    example::Section("Demo 1: Function and nested scopes");
+    example::LogSession session("ScopedExample", kLogDir);
 
+    VIGIL_SCOPED_LOG_FUNCTION(); // named after the current function
+
+    {
+        VIGIL_SCOPED_LOG("Loading assets");
+        Work(40);
+
+        {
+            VIGIL_SCOPED_LOG("Parsing manifest");
+            Work(15);
+        }
+        {
+            VIGIL_SCOPED_LOG("Uploading textures");
+            Work(20);
+        }
+    }
+
+    VIGIL_SCOPED_LOG("Initializing subsystems");
+    Work(30);
+}
 
 // ============================================================================
-// Demos
+// Demo 2: Explicit level
 // ============================================================================
 
-static void Demo_FunctionScope();
-static void Demo_NestedScopes();
-static void Demo_ExplicitLevel();
-static void Demo_EarlyReturn();
-static void Demo_ManualScope();
+static void Demo_ExplicitLevel()
+{
+    example::Section("Demo 2: Explicit level");
+    example::LogSession session("ScopedExample", kLogDir);
+
+    // Scopes are Trace by default. A higher level keeps them visible when Trace is filtered out.
+    vigil::LogSystem::SetConsoleLevel(vigil::LogLevel::Warn);
+
+    VIGIL_SCOPED_LOG_FUNCTION_LEVEL(vigil::LogLevel::Warn);
+    {
+        VIGIL_SCOPED_LOG_LEVEL("Hidden scope", vigil::LogLevel::Debug);
+        Work(10);
+    }
+    {
+        VIGIL_SCOPED_LOG_LEVEL("Critical path", vigil::LogLevel::Error);
+        Work(10);
+    }
+}
 
 // ============================================================================
-// Entry Point
+// Demo 3: Early return
+// ============================================================================
+
+static void ProcessItem(int id)
+{
+    VIGIL_SCOPED_LOG_FUNCTION();
+
+    if (id % 2 == 0)
+    {
+        vigil::Warn("Item {} skipped.", id);
+        return; // the exit message is still logged
+    }
+
+    vigil::Info("Item {} processed.", id);
+    Work(10);
+}
+
+static void Demo_EarlyReturn()
+{
+    example::Section("Demo 3: Early return");
+    example::LogSession session("ScopedExample", kLogDir);
+
+    for (int id = 1; id <= 3; ++id)
+        ProcessItem(id);
+}
+
+// ============================================================================
+// Demo 4: ScopedLogger as an object
+// ============================================================================
+
+static void Demo_ObjectForm()
+{
+    example::Section("Demo 4: ScopedLogger as an object");
+    example::LogSession session("ScopedExample", kLogDir);
+
+    vigil::ScopedLogger batch("Batch", vigil::LogLevel::Info);
+
+    for (int i = 1; i <= 3; ++i)
+    {
+        // Runtime-built names: the logger takes ownership of the string.
+        vigil::ScopedLogger item("Item " + std::to_string(i), vigil::LogLevel::Info);
+        Work(10 * i);
+    }
+}
+
+// ============================================================================
+// Demo 5: Manual scope
+// ============================================================================
+
+static void Demo_ManualScope()
+{
+    example::Section("Demo 5: Manual scope");
+    example::LogSession session("ScopedExample", kLogDir);
+
+    // BEGIN opens a real C++ block and END closes it, so they must pair in the same block.
+    VIGIL_SCOPE_BEGIN("Pipeline");
+
+        VIGIL_SCOPE_BEGIN("Stage 1: Validation");
+            Work(15);
+        VIGIL_SCOPE_END();
+
+        VIGIL_SCOPE_BEGIN_LEVEL("Stage 2: Processing", vigil::LogLevel::Warn);
+            Work(25);
+        VIGIL_SCOPE_END();
+
+    VIGIL_SCOPE_END();
+}
+
+// ============================================================================
+// Demo 6: Shutdown while a scope is open
+// ============================================================================
+
+static void Demo_ShutdownFallback()
+{
+    example::Section("Demo 6: Shutdown while a scope is open");
+    example::LogSession session("ScopedExample", kLogDir);
+
+    {
+        VIGIL_SCOPED_LOG("Scope outliving the logger");
+        vigil::LogSystem::Shutdown();
+        // The exit message below goes to stderr, so the timing is never lost.
+    }
+}
+
+// ============================================================================
+// Entry point
 // ============================================================================
 
 int main()
 {
-    std::cout << "==========================================\n";
-    std::cout << "       Vigil Scoped Logger Examples       \n";
-    std::cout << "==========================================\n";
+    example::Banner("Vigil Scoped Logger Examples");
+    example::EnableUnicode();
 
-    if (!vigil::EnableUTF8Console())
-    {
-        std::fprintf(stderr,
-            "[Vigil] Failed to enable UTF-8 console support. "
-            "Unicode output may not display correctly.\n");
-    }
-
-#ifndef VIGIL_ENABLE_SCOPED_LOG
-    std::fprintf(stderr,
-        "[Vigil] This example requires VIGIL_ENABLE_SCOPED_LOG to be defined.\n"
-        "        Please rebuild with -DVIGIL_ENABLE_SCOPED_LOG=ON.\n");
-    return EXIT_FAILURE;
-#endif
-
-    Demo_FunctionScope();
-    Demo_NestedScopes();
+#if defined(VIGIL_ENABLE_SCOPED_LOG)
+    Demo_FunctionAndNestedScopes();
     Demo_ExplicitLevel();
     Demo_EarlyReturn();
+    Demo_ObjectForm();
     Demo_ManualScope();
-
+    Demo_ShutdownFallback();
     return EXIT_SUCCESS;
-}
-
-// ============================================================================
-// Demo 1: Function Scope
-// ============================================================================
-
-// Instruments an entire function using the compiler-provided signature.
-// VIGIL_SCOPED_LOG_FUNCTION() captures and cleans the full function signature,
-// emitting entry and exit messages with elapsed time automatically.
-static void Demo_FunctionScope()
-{
-    std::cout << "\n--- Demo 1: Function Scope ---\n";
-
-    VIGIL_EXAMPLE_INIT;
-
-    {
-        VIGIL_SCOPED_LOG_FUNCTION();
-
-        vigil::Info("Vigil Scoped Logger Example v{}!", VIGIL_VERSION_FULL);
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(120));
-        vigil::Info("Doing work inside Demo_FunctionScope.");
-    }
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 2: Nested Scopes
-// ============================================================================
-
-// Demonstrates hierarchical output from nested VIGIL_SCOPED_LOG blocks.
-// Each inner scope reports its own elapsed time, letting you pinpoint
-// which sub-step dominates the total duration.
-static void Demo_NestedScopes()
-{
-    std::cout << "\n--- Demo 2: Nested Scopes ---\n";
-
-    VIGIL_EXAMPLE_INIT;
-
-    {
-        VIGIL_SCOPED_LOG_FUNCTION();
-
-        {
-            VIGIL_SCOPED_LOG("Loading assets");
-            std::this_thread::sleep_for(std::chrono::milliseconds(40));
-
-            {
-                VIGIL_SCOPED_LOG("Parsing manifest");
-                std::this_thread::sleep_for(std::chrono::milliseconds(15));
-            }
-
-            {
-                VIGIL_SCOPED_LOG("Uploading textures");
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            }
-        }
-
-        {
-            VIGIL_SCOPED_LOG("Initializing subsystems");
-            std::this_thread::sleep_for(std::chrono::milliseconds(30));
-        }
-    }
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 3: Explicit Level
-// ============================================================================
-
-// Demonstrates scoped logging at non-default severity levels.
-// VIGIL_SCOPED_LOG_FUNCTION_LEVEL(Warn) is useful for production builds where
-// Trace is filtered out but scope boundaries on hot paths must remain visible.
-static void Demo_ExplicitLevel()
-{
-    std::cout << "\n--- Demo 3: Explicit Level ---\n";
-
-    VIGIL_EXAMPLE_INIT;
-
-    {
-        VIGIL_SCOPED_LOG_FUNCTION_LEVEL(vigil::LogLevel::Warn);
-
-        {
-            VIGIL_SCOPED_LOG_LEVEL("Critical path", vigil::LogLevel::Error);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            vigil::Warn("Inside an Error-level scope.");
-        }
-    }
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 4: Early Return
-// ============================================================================
-
-// Demonstrates the shutdown fallback: if the function returns before
-// LogSystem::Shutdown() is reached, ScopedLogger writes the exit message
-// directly to stderr so timing data is never silently lost.
-static void Demo_EarlyReturn()
-{
-    std::cout << "\n--- Demo 4: Early Return ---\n";
-
-    VIGIL_EXAMPLE_INIT;
-
-    const bool hasError = true;
-
-    {
-        VIGIL_SCOPED_LOG_FUNCTION();
-
-        vigil::Info("Starting work...");
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
-
-        if (hasError)
-        {
-            vigil::Warn("Encountered early condition, exiting immediately.");
-            return; // Shutdown() never runs - ScopedLogger falls back to stderr.
-        }
-
-        vigil::Info("This line is skipped due to early return.");
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    }
-
-    vigil::LogSystem::Shutdown();
-}
-
-// ============================================================================
-// Demo 5: Manual Scope
-// ============================================================================
-
-// Demonstrates VIGIL_SCOPE_BEGIN / VIGIL_SCOPE_END for cases where a named
-// C++ block cannot cleanly express the desired scope boundary.
-//
-// Each BEGIN opens a real C++ block and constructs a ScopedLogger. The
-// matching END closes it, triggering the destructor. Nesting is fully
-// supported — __COUNTER__ ensures unique variable names per expansion.
-static void Demo_ManualScope()
-{
-    std::cout << "\n--- Demo 5: Manual Scope ---\n";
-
-    VIGIL_EXAMPLE_INIT;
-
-    VIGIL_SCOPE_BEGIN("Pipeline");
-
-        vigil::Info("Starting pipeline.");
-
-        VIGIL_SCOPE_BEGIN("Stage 1: Validation");
-            vigil::Info("Validating input data.");
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
-        VIGIL_SCOPE_END();
-
-        VIGIL_SCOPE_BEGIN("Stage 2: Processing");
-            vigil::Info("Processing validated data.");
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
-
-            // Level override: remains visible even when Trace is filtered.
-            VIGIL_SCOPE_BEGIN_LEVEL("Hot sub-step", vigil::LogLevel::Warn);
-                vigil::Warn("Expensive operation running.");
-                std::this_thread::sleep_for(std::chrono::milliseconds(30));
-            VIGIL_SCOPE_END();
-
-        VIGIL_SCOPE_END();
-
-        VIGIL_SCOPE_BEGIN("Stage 3: Serialization");
-            vigil::Info("Serializing results to disk.");
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        VIGIL_SCOPE_END();
-
-        vigil::Info("Pipeline complete.");
-
-    VIGIL_SCOPE_END();
-
-    vigil::LogSystem::Shutdown();
+#else
+    std::fputs("This example needs VIGIL_ENABLE_SCOPED_LOG. Rebuild with -DVIGIL_ENABLE_SCOPED_LOG=ON.\n",
+               stderr);
+    return EXIT_FAILURE;
+#endif
 }

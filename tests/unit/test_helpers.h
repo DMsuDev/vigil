@@ -11,9 +11,12 @@
 
 #pragma once
 
-// White-box test helpers. LogSystem is a process-wide singleton (Init()
-// after the first successful call is a no-op), so every test that needs its
-// own configuration must force a Shutdown()/Init() cycle around itself.
+// White-box helpers: tests may peek inside the library (e.g. attach a sink
+// straight to a logger) to check what really happens. LogSystem is a single
+// global, so each test goes through ScopedRegistry to start from a clean state.
+//
+// This file is the ONLY place tests build configs. If the logging config API
+// changes, fix it here and the tests keep compiling.
 
 #include "vigil/logging/log_system.h"
 #include "logging/detail/logger_impl.h"
@@ -22,9 +25,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace vigil::test {
 
@@ -40,56 +45,150 @@ public:
     }
 };
 
-// Registered once at static-init time (before RUN_ALL_TESTS() runs in
-// gtest_main); `kLogDir` being an inline variable keeps this a single
-// definition across every test .cpp that includes this header.
+// Registered at static-init time; `kLogDir` being inline keeps this a single
+// definition across every test translation unit.
 inline ::testing::Environment* const g_LogDirEnvironment =
     ::testing::AddGlobalTestEnvironment(new LogDirEnvironment);
 
-/// @brief Returns a log file path scoped to the current test case and name,
-///        guaranteeing no collisions between tests even when run in parallel.
-///
-/// Example: "test_logs/LogSystemTest_IsInitialized.log"
+/// @brief Log file name unique to the running test (e.g. "LogSystemTest_Foo.log").
 inline std::filesystem::path UniqueLogPath()
 {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    std::string name = info ? (std::string{info->test_suite_name()} + "_" + info->name())
-                            : "unknown_test";
-    return kLogDir / (name + ".log");
+    const std::string name = info ? std::string{info->test_suite_name()} + "_" + info->name()
+                                  : "unknown_test";
+    return std::filesystem::path{name + ".log"};
 }
 
-/// @brief RAII guard that provides each test with an isolated LogSystem state.
+/// @brief Relative paths live under kLogDir; absolute paths are kept as they are.
+inline std::filesystem::path InLogDir(const std::filesystem::path& path)
+{
+    return path.is_absolute() ? path : kLogDir / path;
+}
+
+// =============================================================================
+// Builders
+// =============================================================================
+
+/// @brief Describes the whole LogSystem for a test. Set only what the test cares about.
 ///
-/// Console output is suppressed by default. Log files are always written into
-/// @ref kLogDir unless @p config.LogDir is already set. If config.LogFile is
-/// empty it is derived automatically from the running test name via
-/// @ref UniqueLogPath(), eliminating the need for per-test manual file names.
-struct ScopedRegistry {
-    explicit ScopedRegistry(vigil::LogSystemConfig config = {})
+///   TestConfig("my_logger")
+///   TestConfig("x").File("x.log").Level(LogLevel::Warn)
+///   TestConfig().Async()
+class TestConfig {
+public:
+    TestConfig() = default;
+    TestConfig(const char* name) { m_Config.Main.Name = name; }
+    TestConfig(std::string name) { m_Config.Main.Name = std::move(name); }
+
+    TestConfig& Level(LogLevel level)      { m_Config.Main.Level = level;   return *this; }
+    TestConfig& Console(LogLevel level)    { m_Config.ConsoleLevel = level; return *this; }
+    TestConfig& Async(bool on = true)      { m_Config.Async = on;           return *this; }
+    TestConfig& QueueSize(std::uint32_t n) { m_Config.AsyncQueueSize = n;   return *this; }
+
+    /// @brief Main log file. Defaults to lazy creation, append mode.
+    TestConfig& File(std::filesystem::path path,
+                     FileCreationMode      creation = FileCreationMode::Lazy,
+                     FileOpenMode          mode     = FileOpenMode::Append)
     {
-        if (!config.ConsoleLevel.has_value())
-            config.ConsoleLevel = vigil::LogLevel::Off;
-
-        if (config.LogDir.empty())
-            config.LogDir = kLogDir.string();
-
-        if (config.LogFile.empty())
-            config.LogFile = UniqueLogPath().filename().string();
-
-        vigil::LogSystem::Shutdown();
-        vigil::LogSystem::Init(config);
+        FileSinkConfig file;
+        file.Path     = std::move(path);
+        file.Creation = creation;
+        file.Mode     = mode;
+        m_Config.Main.File = std::move(file);
+        return *this;
     }
 
-    ~ScopedRegistry() { vigil::LogSystem::Shutdown(); }
+    [[nodiscard]] const LogSystemConfig& Get() const { return m_Config; }
+
+private:
+    LogSystemConfig m_Config;
+};
+
+/// @brief Describes a named logger. Converts to LoggerConfig, so it can be
+/// passed straight to LogSystem::Create().
+///
+///   LogSystem::Create(NamedConfig("worker").Level(LogLevel::Warn));
+class NamedConfig {
+public:
+    explicit NamedConfig(std::string name) { m_Config.Name = std::move(name); }
+
+    NamedConfig& Level(LogLevel level)     { m_Config.Level = level; return *this; }
+    NamedConfig& Async(bool on = true)     { m_Config.Async = on;    return *this; }
+
+    /// @brief Dedicated log file. Defaults to lazy creation, append mode.
+    NamedConfig& File(std::filesystem::path path,
+                      FileCreationMode      creation = FileCreationMode::Lazy,
+                      FileOpenMode          mode     = FileOpenMode::Append)
+    {
+        FileSinkConfig file;
+        file.Path     = std::move(path);
+        file.Creation = creation;
+        file.Mode     = mode;
+        m_Config.File = std::move(file);
+        return *this;
+    }
+
+    operator const LoggerConfig&() const { return m_Config; }
+
+private:
+    LoggerConfig m_Config;
+};
+
+// =============================================================================
+// ScopedRegistry
+// =============================================================================
+
+/// @brief RAII guard giving each test an isolated LogSystem.
+///
+/// Defaults (applied only if the test did not set them): console off, logs
+/// under kLogDir, and a main log file unique to the test. The main log file
+/// is deleted before Init(), so tests never have to clean it up.
+class ScopedRegistry {
+public:
+    explicit ScopedRegistry(const TestConfig& options = {})
+    {
+        LogSystemConfig config = options.Get();
+
+        if (!config.ConsoleLevel)
+            config.ConsoleLevel = LogLevel::Off;
+
+        if (config.LogDir.empty())
+            config.LogDir = kLogDir;
+
+        if (!config.Main.File)
+            config.Main.File.emplace();
+
+        if (config.Main.File->Path.empty())
+            config.Main.File->Path = UniqueLogPath();
+
+        // Same resolution rule the library uses: relative to LogDir, unless absolute.
+        m_LogPath = config.Main.File->Path.is_absolute()
+                        ? config.Main.File->Path
+                        : config.LogDir / config.Main.File->Path;
+
+        std::error_code ec;
+        std::filesystem::remove(m_LogPath, ec);
+
+        LogSystem::Shutdown();
+        LogSystem::Init(config);
+    }
+
+    ~ScopedRegistry() { LogSystem::Shutdown(); }
 
     ScopedRegistry(const ScopedRegistry&)            = delete;
     ScopedRegistry& operator=(const ScopedRegistry&) = delete;
     ScopedRegistry(ScopedRegistry&&)                 = delete;
     ScopedRegistry& operator=(ScopedRegistry&&)      = delete;
+
+    /// @brief Where the main logger writes its file.
+    [[nodiscard]] const std::filesystem::path& LogPath() const { return m_LogPath; }
+
+private:
+    std::filesystem::path m_LogPath;
 };
 
-/// @brief Attaches a fresh TestSinkMt to @p logger and returns it for inspection.
-inline std::shared_ptr<TestSinkMt> AttachTestSink(vigil::Logger& logger)
+/// @brief Attaches a fresh TestSinkMt to @p logger and returns it.
+inline std::shared_ptr<TestSinkMt> AttachTestSink(Logger& logger)
 {
     auto sink = std::make_shared<TestSinkMt>();
     logger.Impl().AttachSink(sink);
