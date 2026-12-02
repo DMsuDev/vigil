@@ -4,6 +4,160 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-02
+
+### 💥 Breaking Changes
+
+- Unify main and named logger configuration ([a61227c](https://github.com/DMsuDev/Vigil/commit/a61227c8dfda89145fd6b67553964e5ece7eb030))
+
+  Replace LogConfig and flat LogSystemConfig fields with composable LoggerConfig and FileSinkConfig structs so the main logger and named loggers share the exact same configuration model.
+
+  Additional changes:
+  - Reject empty logger names in LogSystem::Create() with std::invalid_argument.
+  - Change default FileCreationMode to Lazy across all file sinks.
+  - Overhaul unit tests and examples with shared helpers (example_common.h, TestConfig/NamedConfig builders) and add async_example.
+
+> ⚠️ - `LogConfig` is removed and replaced by `LoggerConfig`.
+- `LogSystemConfig::Name`, `LogFile`, and `FileCreation` moved into `LogSystemConfig::Main` (`LoggerConfig`) and `FileSinkConfig`.
+- `LogSystemConfig::LogDir` and `FileSinkConfig::Path` now use `std::filesystem::path` instead of `std::string`.
+- Named loggers no longer create a dedicated file automatically when `LogDir` is set; a separate file sink is created only when `LoggerConfig::File` is explicitly provided.
+- `LoggerConfig::AsyncQueueSize` is removed; queue size is now configured exclusively at system level via `LogSystemConfig::AsyncQueueSize`.
+- `LogSystem::Create()` now throws `std::invalid_argument` if given an empty name.
+
+### 🚀 Features
+
+- Notify level changes through Logger::SetLevel ([11e4745](https://github.com/DMsuDev/Vigil/commit/11e47451eda180ac5770c22a847721fe8200bcc5))
+
+  - Route direct logger level updates through the lifecycle hook mechanism.
+  - Apply level changes silently inside OnMessage and OnLevelChange callbacks to prevent recursive notifications and lock issues.
+  - Serialize level updates and preserve the previous level in change events.
+  - Add tests for callback behavior, reentrancy, exceptions, and concurrent updates.
+  - Update the logging example to demonstrate the level-setting APIs.
+
+- Support configurable file creation modes ([ad90aaf](https://github.com/DMsuDev/Vigil/commit/ad90aaf2db80bb3382177d57f3a9329dbf38b4f5))
+
+  Add immediate and lazy file creation, with per-logger overrides and global defaults. Refine lazy sink initialization and formatter propagation, and update tests and documentation.
+
+### 🐛 Bug Fixes
+
+- Declare fmt as a required dependency ([d3a24e1](https://github.com/DMsuDev/Vigil/commit/d3a24e178c806b70c096f0f7693284c189293dac))
+
+  Replace the unresolved `PKG_CONFIG_REQUIRES` variable with an explicit `fmt` requirement, ensuring pkg-config correctly reports Vigil's public dependency on fmt.
+
+- Guard rate-limited policies against uninitialized LogSystem ([9b03057](https://github.com/DMsuDev/Vigil/commit/9b030572c15ba6d2c5ae476e7c72bfc40f08d400))
+
+  - Check LogSystem initialization before processing LogOnce and LogTTL.
+  - Emit a one-time warning when logging is attempted before initialization.
+  - Drop messages safely when the logging system is unavailable.
+
+- Improve assertion handling ([e065ee5](https://github.com/DMsuDev/Vigil/commit/e065ee5d80943b0bc46ba6aea3a3999b5877fe29))
+
+  - Add the missing `fmt/format.h` include to make `assert.h` self-contained.
+  - Mark `ReportAssertFailure` as `noinline` to keep failure handling out of assertion call sites.
+
+- Correctly detect prerelease builds ([7697887](https://github.com/DMsuDev/Vigil/commit/7697887005d7b231a086f4e24f1e083e1a8e67a5))
+
+  - Define `VIGIL_IS_PRERELEASE` in the generated version header.
+  - Explicitly set the CMake variable to `FALSE` for stable versions.
+  - Clarify the `is_prerelease` documentation.
+
+- Write report before logging ([3576d7f](https://github.com/DMsuDev/Vigil/commit/3576d7f29e7ae2d3652f4aedaf25b622ec89aa9b))
+
+  Write the crash report before logging to prevent a blocked logging mutex from causing the watchdog deadline to expire before the report is saved.
+
+- Support macOS watchdog semaphores ([dfa5381](https://github.com/DMsuDev/Vigil/commit/dfa53816920c807b3b01c009d3c8feec955128ec))
+
+  Use named POSIX semaphores on macOS, where `sem_init()` is unavailable. Also fix the UTF-8 conversion buffer size in the Windows invalid-parameter handler.
+
+- Prevent recursive lifecycle hook invocation ([24e18c2](https://github.com/DMsuDev/Vigil/commit/24e18c2bf48866d50a186d4eb8bf0e61b1d3e3e2))
+
+  Add per-hook, per-thread reentrancy guards for level-change, flush, and shutdown callbacks. Preserve nested operations while suppressing recursive callbacks, and cover reentrancy, exceptions, and cross-hook interactions with tests.
+
+  Update lifecycle hook documentation and clarify crash handling, stack traces, and build architecture.
+
+- Handle macOS crash trigger differences [skip ci] ([e555938](https://github.com/DMsuDev/Vigil/commit/e555938f7a1f1d86400441fa318e9ef0ecd824ce))
+
+  Use `std::raise(SIGILL)` on Apple ARM64 because `__builtin_trap()` generates `SIGTRAP` instead of `SIGILL`. Also accept `SIGABRT` as a valid pure virtual termination reason, matching libc++abi behavior on macOS.
+
+- Make level changes safe during callbacks ([ed8ddcf](https://github.com/DMsuDev/Vigil/commit/ed8ddcfc31c94f20b82e5f9f41b920f90d153014))
+
+  Protect logger updates and name access with the registry mutex, and dispatch level-change hooks after releasing it to avoid lock-order inversions and allow reentrant LogSystem calls.
+
+- Adjust cppcoreguidelines checks for special member functions ([65109fe](https://github.com/DMsuDev/Vigil/commit/65109fe8390cea3554906dd01155f4164f04bbb5))
+
+### 🚜 Refactor
+
+- Simplify `GoogleTest` dependency setup ([14ecfa3](https://github.com/DMsuDev/Vigil/commit/14ecfa399f79630140d463fe1d0e9a0db051de24))
+
+  Remove the obsolete `VIGIL_USE_SYSTEM_LIBS` branch and consistently use FetchContent to provide GoogleTest when its target is not already available.
+
+- Enhance documentation for lifecycle hook event structs ([0596106](https://github.com/DMsuDev/Vigil/commit/059610656e8edc3303976d44067af26bbfc07ae4))
+
+- Move platform-specific implementation to source file ([d9abef9](https://github.com/DMsuDev/Vigil/commit/d9abef99276526b38ca4fad09b4ce1534b8bd7c4))
+
+  - Replace the inline implementation in the public header with an exported function declaration.
+  - Move platform-specific debugger detection and system headers into `debugger.cpp`.
+  - Reduce header dependencies and keep platform-specific details out of the interface.
+
+- Improve symbol utility naming and signature cleanup ([c7cf065](https://github.com/DMsuDev/Vigil/commit/c7cf0653e3d53ab1eaca1ee376cd392f726c7d58))
+
+  - Remove the unused FormatPathMode enum.
+  - Rename the FormatFilePath parameter from `levels` to `components` for clarity.
+  - Simplify Doxygen documentation and clarify string_view lifetime requirements.
+  - Separate `(void)` parameter normalization from calling convention definitions.
+
+- Remove unused hook dispatchers ([978eff8](https://github.com/DMsuDev/Vigil/commit/978eff811fc8cf791a54361db86bcd7fa061df18))
+
+  Remove obsolete dispatch methods from `HooksRegistry`; lifecycle hooks are dispatched directly through the centralized hook utilities.
+
+- Make initialization state atomic [skip ci] ([a5e7bff](https://github.com/DMsuDev/Vigil/commit/a5e7bff3463eb0b0c31b1eff4a10e9efd24fb030))
+
+  - Replace the mutex-protected initialization flag with `std::atomic<bool>`.
+  - Use acquire/release ordering for initialization state transitions.
+  - Update initialization checks to use the atomic state.
+  - Document thread-safety requirements for logger references and shutdown.
+
+- Standardize examples and tests on C++17 ([d148f05](https://github.com/DMsuDev/Vigil/commit/d148f0538adbdb177bbef8a96bb01b986f7955f5))
+
+  Remove the C++20 requirement previously assigned to examples. Replace designated initializers with C++17-compatible initialization and remove redundant CMake configuration and documentation references.
+
+- Move initialization warning to internal detail API ([90bd425](https://github.com/DMsuDev/Vigil/commit/90bd425b87979a86a56c0872db02851cf32b5991))
+
+- Improve build configuration and scope ([7f990ec](https://github.com/DMsuDev/Vigil/commit/7f990ec20327bd7e39ad78b785aaca164b32aede))
+
+  Refine CMake configuration by separating standalone build defaults from shared-library RPATH settings, preventing unintended changes to parent projects, and improving dependency validation.
+
+  - Move GNUInstallDirs and compile commands setup after project().
+  - Require system fmt when installation is enabled.
+  - Clarify build option behavior and improve helper documentation.
+
+- Isolate vendored dependency configuration ([cb30d6f](https://github.com/DMsuDev/Vigil/commit/cb30d6fcd29bfd3324268f5fdf7397c9b384cf79))
+
+  Keep dependency build settings scoped to the vendor directory, avoid overriding existing targets and cache options, and exclude third-party targets from the default build and Vigil's warning policy.
+
+  - Ensure static dependencies are built with PIC and reuse existing fmt targets.
+  - Simplify fmt and spdlog configuration.
+  - Propagate pkg-config requirements to the parent scope.
+
+### 📚 Documentation
+
+- Reorganize user guide and update docs for v0.9.0 API ([53d66d6](https://github.com/DMsuDev/Vigil/commit/53d66d67b00d29e35a4dae100b91db5d3d0f856d))
+
+  Split user-guide.md into modular pages under docs/guide/ and update all guides, architecture docs, and README examples to match the unified `LoggerConfig` and `FileSinkConfig` API.
+
+### 🔧 Maintenance
+
+- Improve crash validation and portability ([8007852](https://github.com/DMsuDev/Vigil/commit/80078529384edd9f8ed343f9de95b192d286aba3))
+
+  - Validate crash reports and expected reasons through CTest.
+  - Include report paths and crash reasons in the consumer callback.
+  - Make SIGFPE triggering portable across architectures.
+
+- Streamline macOS and Windows build matrices ([641bb1c](https://github.com/DMsuDev/Vigil/commit/641bb1cdc1e5d631b9ae47d5af2ef63bc0a55b55))
+
+  - Restrict macOS builds to C++17 on ARM64.
+  - Drop Win32 builds and retain Windows x64 coverage.
+
 ## [0.8.2] - 2026-11-13
 
 ### 🚀 Features
