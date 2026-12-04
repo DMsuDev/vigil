@@ -97,12 +97,14 @@ Once linked, verify that headers, formatting, and platform utilities work as exp
 int main()
 {
     vigil::EnableUTF8Console();
-    vigil::LogSystem::Init({
-        .Main   = { .Name = "MyApp" },
-        .LogDir = "logs",
-    });
+
+    vigil::LogSystemConfig config;
+    config.Main.Name = "MyApp";
+    config.LogDir    = "logs";
+    vigil::LogSystem::Init(config);
 
     vigil::Info("Vigil {} initialized.", vigil::version::full_string);
+    VIGIL_LOG_INFO("Same message through the macro form.");
 
     vigil::LogSystem::Shutdown();
 }
@@ -174,6 +176,6 @@ ctest --preset linux-dev-debug
 - **Fatal error: `VIGIL_INSTALL=ON requires VIGIL_USE_SYSTEM_FMT=ON`:** Installing Vigil requires a system `fmt` library because `fmt` headers are included by Vigil's public headers. Enable `-DVIGIL_USE_SYSTEM_FMT=ON` or use one of the `*-package-*` presets.
 - **Preprocessor errors on MSVC (`__VA_OPT__`):** Link against `vigil::vigil` via CMake, or add `/Zc:preprocessor` manually if using `pkg-config`.
 - **Stack traces show addresses without file or line numbers:** Compile with debug symbols (`-g` on GCC/Clang, or generate a `.pdb` on MSVC). Stripped binaries only resolve exported symbols or raw addresses.
-- **Nothing is logged and `stderr` prints a warning:** Logging was called before `LogSystem::Init()` or after `Shutdown()`. In Debug builds, this triggers an assertion failure. See [Quickstart](guide/quickstart.md).
+- **Nothing is logged and `stderr` prints a warning:** Logging was called before `LogSystem::Init()` or after `Shutdown()`. In Debug builds, this triggers an assertion failure. See [Writing Messages](guide/writing-messages.md).
 - **Broken Unicode characters on Windows:** Call `vigil::EnableUTF8Console()` before writing to `stdout`. See [Utilities](guide/utilities.md).
 - **Running crash or consumer tests without presets:** When configuring manually with a multi-config generator, pass the configuration explicitly when running CTest (e.g., `ctest --test-dir build -C Release -L crash`), or use the `*-consumer-*` presets directly.

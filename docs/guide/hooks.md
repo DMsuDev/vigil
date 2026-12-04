@@ -3,29 +3,44 @@
 Hooks let you observe logging events without altering how Vigil writes to its sinks. They are especially useful for mirroring logs into an in-app developer console, forwarding telemetry, or asserting log output in automated tests.
 
 ```cpp
-vigil::LogSystem::Init({ .Main = { .Name = "App" } });
+#include <vigil/vigil.h>
 
-std::vector<std::string> consoleHistory;
+#include <string>
+#include <vector>
 
-vigil::LogSystem::SetHooks({
-    .OnMessage = [&consoleHistory](const vigil::LogMessageEvent& e) {
+int main()
+{
+    vigil::LogSystemConfig config;
+    config.Main.Name = "App";
+    vigil::LogSystem::Init(config);
+
+    std::vector<std::string> consoleHistory;
+
+    vigil::LogHooks hooks;
+    hooks.OnMessage = [&consoleHistory](const vigil::LogMessageEvent& e) {
         // Mirror every accepted message into an in-memory buffer
         consoleHistory.push_back(e.Message);
-    },
-    .OnLevelChange = [](const vigil::LevelChangeEvent& e) {
+    };
+    hooks.OnLevelChange = [](const vigil::LevelChangeEvent& e) {
         // React when a logger's severity threshold changes
-    },
-    .OnFlush = [](const vigil::FlushEvent& e) {
+        (void)e;
+    };
+    hooks.OnFlush = [](const vigil::FlushEvent& e) {
         // Triggered when a logger flushes its buffers
-    },
-    .OnShutdown = [] {
+        (void)e;
+    };
+    hooks.OnShutdown = [] {
         // Runs right before LogSystem::Shutdown() tears down resources
-    },
-});
+    };
+    vigil::LogSystem::SetHooks(hooks);
 
-vigil::Info("Observed message.");
-vigil::LogSystem::ClearHooks();
+    vigil::Info("Observed message.");
+    vigil::LogSystem::ClearHooks();
+    vigil::LogSystem::Shutdown();
+}
 ```
+
+On C++20 the same aggregate can be written with designated initializers: `vigil::LogSystem::SetHooks({ .OnMessage = ..., .OnShutdown = ... })`.
 
 ## Available Events
 
@@ -36,7 +51,14 @@ vigil::LogSystem::ClearHooks();
 | `OnFlush`       | `LogSystem::Flush(name)` or `FlushAll()` runs.               | `LoggerName`                                                |
 | `OnShutdown`    | At the start of `LogSystem::Shutdown()`.                     | None                                                        |
 
-You can register all callbacks at once using `LogSystem::SetHooks(LogHooks)`, replace individual hooks via `SetOnMessage`, `SetOnLevelChange`, `SetOnFlush`, or `SetOnShutdown` (passing `nullptr` clears a single hook), or remove all hooks with `LogSystem::ClearHooks()`.
+You can register all callbacks at once using `LogSystem::SetHooks(LogHooks)` (fields left empty clear the matching hook), replace individual hooks via `SetOnMessage`, `SetOnLevelChange`, `SetOnFlush`, or `SetOnShutdown` (passing `nullptr` clears a single hook), or remove all hooks with `LogSystem::ClearHooks()`.
+
+| Callback type         | Signature                       | Registered through |
+| :-------------------- | :------------------------------ | :----------------- |
+| `LogMessageCallback`  | `void(const LogMessageEvent&)`  | `SetOnMessage`     |
+| `LevelChangeCallback` | `void(const LevelChangeEvent&)` | `SetOnLevelChange` |
+| `FlushCallback`       | `void(const FlushEvent&)`       | `SetOnFlush`       |
+| `LifecycleCallback`   | `void()`                        | `SetOnShutdown`    |
 
 ## Important Callback Rules
 
@@ -46,4 +68,4 @@ You can register all callbacks at once using `LogSystem::SetHooks(LogHooks)`, re
 
 ---
 
-Previous: [Rate Limiting](rate-limiting.md) | [Back to Guide](README.md) | Next: [Assertions](assertions.md)
+Previous: [Sinks & Flushing](sinks.md) | [Back to Guide](README.md) | Next: [Assertions](assertions.md)

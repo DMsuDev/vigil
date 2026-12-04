@@ -9,10 +9,10 @@
 int main()
 {
     // Optional: crashes are also logged at Critical level when LogSystem is active
-    vigil::LogSystem::Init({
-        .Main   = { .Name = "App" },
-        .LogDir = "logs",
-    });
+    vigil::LogSystemConfig config;
+    config.Main.Name = "App";
+    config.LogDir    = "logs";
+    vigil::LogSystem::Init(config);
 
     vigil::CrashHandler::Install(
         [](const vigil::CrashInfo& info)
@@ -34,7 +34,7 @@ Call `CrashHandler::Install(callback, reportDirectory)` once from the main threa
 - **Secondary threads:** Call `CrashHandler::InstallThreadAltStack()` at the entry point of every thread you create so it has an alternate stack available to survive and report a stack overflow.
 - **Status check:** Use `CrashHandler::IsInstalled()` to verify whether crash handling is active.
 
-Inside your callback, `CrashInfo` exposes `reason`, `stackTrace`, and `reportPath` (the latter two may be `nullptr` if unavailable). All strings in `CrashInfo` are valid only for the duration of the callback.
+The callback type is `vigil::CrashCallback` (`std::function<void(const CrashInfo&)>`). Inside it, `CrashInfo` exposes `reason`, `stackTrace`, and `reportPath` (the latter two may be `nullptr` if unavailable). All strings in `CrashInfo` are valid only for the duration of the callback.
 
 ## What Is Intercepted
 
@@ -46,9 +46,9 @@ Inside your callback, `CrashInfo` exposes `reason`, `stackTrace`, and `reportPat
 
 ## What Happens During a Crash
 
-When a fatal fault occurs, Vigil captures raw stack frames using only async-signal-safe operations and hands off symbol resolution and I/O to an isolated watchdog thread protected by a 3-second safety timeout (preventing deadlocks if the heap or a lock is corrupted).
+When a fatal fault occurs, the faulting thread records the minimum it needs (the reason and raw stack addresses when available), wakes an isolated watchdog thread, and parks. Symbol resolution and I/O happen on the watchdog, protected by a 3-second safety timeout that forces termination if the heap or a lock is corrupted. On POSIX, raw frame capture uses `backtrace()`, which is primed at install time but is not formally async-signal-safe.
 
-The watchdog symbolizes the [Stack Trace](stack-traces.md), logs it at `Critical` level and flushes (or prints to `stderr`), writes the report file, invokes your callback, breaks into any attached debugger, and terminates the process with exit code `1` (no core dump is produced). Only the **first** crashing thread is reported; concurrent faults on other threads are parked.
+The watchdog symbolizes the [Stack Trace](stack-traces.md), writes the report file, logs the crash at `Critical` level and flushes (or prints to `stderr`), invokes your callback, breaks into any attached debugger, and terminates the process with exit code `1` (no core dump is produced). The report file is written before logging because the faulting thread may have crashed while holding a logging lock. Only the **first** crashing thread is reported; concurrent faults on other threads are parked.
 
 ## Crash Report File
 

@@ -19,15 +19,15 @@ static void LoadAssets()
 }
 ```
 
-Example output (at `Trace` level):
+Example output (at `Trace` level, main logger named `App`, console sink):
 
 ```text
-[trace] >> void LoadAssets()
-[trace] >> Parsing manifest
-[trace] << Parsing manifest (15.12 ms)
-[trace] >> Uploading textures
-[trace] << Uploading textures (20.31 ms)
-[trace] << void LoadAssets() (37.48 ms)
+[14:03:22] [App] >> void LoadAssets()
+[14:03:22] [App] >> Parsing manifest
+[14:03:22] [App] << Parsing manifest (15.12 ms)
+[14:03:22] [App] >> Uploading textures
+[14:03:22] [App] << Uploading textures (20.31 ms)
+[14:03:22] [App] << void LoadAssets() (37.48 ms)
 ```
 
 Durations under one millisecond are formatted in microseconds (e.g., `640 µs`).
@@ -56,7 +56,8 @@ VIGIL_SCOPE_END();
 
 ## Notes
 
-- **Initialization requirement:** Scopes emit through the main logger, so `LogSystem` must be initialized upon entry (constructing a scope beforehand throws `std::logic_error`).
+- **Initialization requirement:** Scopes emit through the main logger, so `LogSystem` must be initialized upon entry (constructing a scope beforehand throws `std::logic_error`). The macros are only active when `VIGIL_ENABLE_SCOPED_LOG` is defined; otherwise they expand to no-ops (the `VIGIL_SCOPE_BEGIN*`/`VIGIL_SCOPE_END` pair still opens and closes a plain `{ }` block). `vigil::ScopedLogger` itself is always available.
+- **Level filtering:** Scope messages go through the normal runtime filters, so the main logger and the console/file sinks must allow the scope's level (default `Trace`). In Release builds the console defaults to `Info`.
 - **Shutdown safety:** If `LogSystem` is shut down before a scope exits, the exit timing falls back to `stderr` so measurements are never lost.
 - **Direct usage:** You can instantiate `vigil::ScopedLogger` directly using string literals, `std::string_view`, or `std::string`.
 

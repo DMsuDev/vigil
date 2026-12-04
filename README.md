@@ -16,6 +16,7 @@
 [![Windows Build](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml)
 [![macOS Build](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml)
 [![Integration Build](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml)
+
 </div>
 
 ## Overview
@@ -28,7 +29,7 @@ Vigil supports **C++17 and later** on **Linux**, **Windows**, and **macOS**.
 
 - **Structured logging:** A flexible logging system with named loggers, configurable output levels, console and rotating file output, and support for asynchronous logging. [Learn more](docs/guide/quickstart.md)
 - **Lifecycle hooks:** Keep track of logging events and integrate them with in-app consoles, monitoring tools, or automated tests. [Learn more](docs/guide/hooks.md)
-- **Rate limiting:** Keep repetitive messages under control with one-time and time-based logging policies. [Learn more](docs/guide/rate-limiting.md)
+- **Rate limiting:** Keep repetitive messages under control with one-time and time-based logging policies. [Learn more](docs/guide/writing-messages.md#rate-limited-messages)
 - **Assertions:** Catch unexpected conditions early with clear failure messages, source information, and stack traces. [Learn more](docs/guide/assertions.md)
 - **Scoped instrumentation:** Track when code sections begin and end, including how long they take to execute. [Learn more](docs/guide/scoped-logging.md)
 - **Crash handling:** Capture fatal signals and unhandled exceptions, collect stack traces, and generate crash reports to help investigate failures. [Learn more](docs/guide/crash-handling.md)
@@ -61,16 +62,28 @@ See the [Getting started](docs/getting-started.md#adding-vigil-to-your-project) 
 int main()
 {
     vigil::LogSystemConfig config;
-    config.Main.Name = "MyApp";
-    config.LogDir    = "logs";
+    config.Main.Name    = "MyApp";                // Logger name (defaults to "Main")
+    config.LogDir       = "logs";                 // Base directory for log files
+    config.ConsoleLevel = vigil::LogLevel::Info;  // Console shows Info and above
+
+    // Log file: logs/myapp.log, keeps everything down to Debug
+    vigil::FileSinkConfig file;
+    file.Path  = "myapp.log";
+    file.Level = vigil::LogLevel::Debug;
+    config.Main.File = file;
 
     vigil::LogSystem::Init(config);
 
+    // Free functions...
     vigil::Info("Application started: version {}.{}", 1, 0);
     vigil::Warn("Config file not found, using defaults.");
 
+    // ...or the equivalent macros (can be stripped at compile time)
+    VIGIL_LOG_INFO("Listening on port {}", 8080);
+    VIGIL_LOG_DEBUG("Only in the log file: {}", 42);
+
     int value = 42;
-    VIGIL_ASSERT_MSG(value > 0, "Expected a positive value, got {}", value); // No-op on release builds
+    VIGIL_ASSERT_MSG(value > 0, "Expected a positive value, got {}", value); // No-op when assertions are disabled
 
     vigil::LogSystem::Shutdown();
 }
@@ -79,19 +92,20 @@ int main()
 ```text
 [02:52:42] [MyApp] Application started: version 1.0
 [02:52:42] [MyApp] Config file not found, using defaults.
+[02:52:42] [MyApp] Listening on port 8080
 ```
 
 > [!TIP]
-> Call `LogSystem::Init()` once at startup and `LogSystem::Shutdown()` before exit. Logging before `Init()` is dropped (and triggers assertions in builds with assertions enabled).
+> Call `LogSystem::Init()` once at startup and `LogSystem::Shutdown()` before exit. Free functions and `VIGIL_LOG_*` macros are equivalent; see [Writing Messages](docs/guide/writing-messages.md) and [Configuration](docs/guide/configuration.md).
 
 ## Documentation
 
-| Document                                   | Contents                                                                                    |
-| :----------------------------------------- | :------------------------------------------------------------------------------------------ |
-| [Getting started](docs/getting-started.md) | Requirements, installation, CMake options and presets, and troubleshooting                  |
-| [User guide](docs/guide/README.md)         | Logging, hooks, rate limiting, assertions, scoped logging, stack traces, and crash handling |
-| [Architecture](docs/architecture.md)       | Internal layers, threading model, crash pipeline, build system, and design decisions        |
-| [Development](docs/development.md)         | Building, testing, CI, code style, commits, and releases                                    |
+| Document                                   | Contents                                                                                                               |
+| :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| [Getting started](docs/getting-started.md) | Requirements, installation, CMake options and presets, and troubleshooting                                             |
+| [User guide](docs/guide/README.md)         | Quickstart, configuration, logging, hooks, rate limiting, assertions, scoped logging, stack traces, and crash handling |
+| [Architecture](docs/architecture.md)       | Internal layers, threading model, crash pipeline, build system, and design decisions                                   |
+| [Development](docs/development.md)         | Building, testing, CI, code style, commits, and releases                                                               |
 
 ## Examples
 

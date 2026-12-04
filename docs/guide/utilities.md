@@ -24,8 +24,8 @@ if constexpr (vigil::version::is_prerelease)
     vigil::Info("Running pre-release build {}", vigil::version::full_string);
 ```
 
-- **Preprocessor macros:** `VIGIL_VERSION_MAJOR`, `VIGIL_VERSION_MINOR`, `VIGIL_VERSION_PATCH`, `VIGIL_VERSION` (packed integer), `VIGIL_VERSION_STRING` (e.g., `"0.8.2"`), `VIGIL_VERSION_FULL` (includes `-WIP` suffix on pre-releases), and `VIGIL_VERSION_AT_LEAST(maj, min, pat)`.
-- **`constexpr` equivalents:** `vigil::version::major`, `minor`, `patch`, `string`, `full_string`, `is_prerelease`, and `vigil::version::at_least(maj, min, pat)`.
+- **Preprocessor macros:** `VIGIL_VERSION_MAJOR`, `VIGIL_VERSION_MINOR`, `VIGIL_VERSION_PATCH`, `VIGIL_VERSION` (packed integer, `major*10000 + minor*100 + patch`), `VIGIL_VERSION_STRING` (e.g., `"0.9.1"`), `VIGIL_VERSION_FULL` (includes the `-WIP` suffix on pre-releases), `VIGIL_VERSION_ENCODE(maj, min, pat)`, `VIGIL_VERSION_AT_LEAST(maj, min, pat)`, and `VIGIL_IS_PRERELEASE` (defined only on `-WIP` builds).
+- **`constexpr` equivalents:** `vigil::version::major`, `minor`, `patch`, `value`, `string`, `full_string`, `is_prerelease`, and the functions `vigil::version::encode(maj, min, pat)` and `vigil::version::at_least(maj, min, pat)`.
 
 ## Smart Pointer Aliases
 
@@ -36,7 +36,12 @@ if constexpr (vigil::version::is_prerelease)
 
 ## Source Locations
 
-`vigil::SourceLocation` captures a file path, line number, and function name. Use `VIGIL_CURRENT_LOC()` to record the current call site (backed by `std::source_location` in C++20 and compiler intrinsics in C++17).
+`vigil::SourceLocation` captures a file path, line number, and function name (`file_name()`, `line()`, `column()`, `function_name()`). Use `VIGIL_CURRENT_LOC()` to record the current call site (backed by `std::source_location` in C++20 and compiler intrinsics in C++17, where `column()` always returns `0`):
+
+```cpp
+const vigil::SourceLocation loc = VIGIL_CURRENT_LOC();
+vigil::Info("{}:{} in {}", loc.file_name(), loc.line(), loc.function_name());
+```
 
 ---
 

@@ -25,40 +25,19 @@ Messages that pass the filter use the following format:
 
 ## File Output
 
-The file sink writes log messages to disk. By default, it captures all messages down to `Trace`, and named loggers share the main logger's file sink unless configured otherwise (see [Named Loggers](named-loggers.md)).
+The file sink writes log messages to disk. By default, it captures all messages down to `Trace`, and named loggers share the main logger's file sink unless configured otherwise (see [Named Loggers](writing-messages.md#other-loggers-named-loggers)).
 
-You can configure a dedicated file sink per logger via `LoggerConfig::File`, or adjust the file log level globally at runtime:
+Where the file goes, whether it rotates or is cleared, when it is created, and its own level are all set through `FileSinkConfig` (`Path`, `Mode`, `Creation`, `Level`); see [Configuration](configuration.md#filesinkconfig). The file level can also be changed for every file at runtime:
 
 ```cpp
-// Dedicated file sink with a custom log level
-vigil::LoggerConfig config;
-config.Name = "Physics";
-config.File = vigil::FileSinkConfig{
-    .Path  = "physics.log",
-    .Level = vigil::LogLevel::Debug,
-};
-vigil::LogSystem::Create(config);
-
-// Or update the file sink filter across all loggers at runtime
 vigil::LogSystem::SetGlobalFileLevel(vigil::LogLevel::Warn);
 ```
 
-When using `FileOpenMode::Append` (the default), the file sink uses a rotating file policy with a maximum size of 10 MiB per file and up to five backup files. With `FileOpenMode::Truncate`, the file is cleared on open and does not rotate. Each entry uses the following format:
+Each entry uses the following format:
 
 ```text
 [14:03:22] [info] MyApp: message
 ```
-
-The output path is determined by `LogSystemConfig::LogDir` and `FileSinkConfig::Path`. If `Path` is empty, Vigil derives the filename from the logger name by appending `.log` (preserving any existing `.log` extension). Absolute paths ignore `LogDir`.
-
-## File Creation
-
-Vigil supports two file creation modes through `FileCreationMode` (alongside `FileOpenMode` for `Append` or `Truncate` behavior):
-
-- **Immediate:** Creates the file when the file sink is initialized.
-- **Lazy:** Defers file creation until the first message passes the sink's log level filter and reaches the file sink (default).
-
-Lazy creation avoids leaving empty log files when an application produces no eligible messages. If the file cannot be opened, Vigil reports the error once to `stderr` and disables file logging for that sink while console logging continues unaffected.
 
 ## Flushing
 
@@ -73,6 +52,44 @@ vigil::LogSystem::FlushAll();          // Flush all loggers
 > [!NOTE]
 > `LogSystem::Flush(name)` only looks up named loggers. To flush the main logger, use `Main().Flush()` or `FlushAll()`.
 
+## Asynchronous Logging
+
+By default, Vigil writes to the console and disk synchronously on the calling thread. For latency-sensitive paths (such as a game loop, simulation step, or audio thread), you can enable asynchronous mode so formatting and file I/O happen on a background worker thread:
+
+```cpp
+#include <vigil/vigil.h>
+
+int main()
+{
+    vigil::LogSystemConfig config;
+    config.Main.Name      = "App";
+    config.Async          = true;   // default for every logger
+    config.AsyncQueueSize = 16384;  // queue capacity
+    vigil::LogSystem::Init(config);
+
+    // Mix modes: this named logger stays synchronous
+    vigil::LoggerConfig audit;
+    audit.Name  = "Audit";
+    audit.Async = false;
+    vigil::LogSystem::Create(audit);
+
+    vigil::Info("Formatted and written on the worker thread.");
+
+    vigil::LogSystem::Shutdown();     // drains the queue
+}
+```
+
+`LogSystemConfig::Async`, `LogSystemConfig::AsyncQueueSize`, and the per-logger override `LoggerConfig::Async` (also available as `LogSystemConfig::Main.Async`) are described in [Configuration](configuration.md). All asynchronous loggers share a single background thread pool created lazily on first use.
+
+### Queue Overflow and Shutdown
+
+To avoid stalling your application during heavy logging bursts, Vigil uses a bounded ring buffer. `AsyncQueueSize` sets this capacity when the worker pool is first initialized (later values are ignored). If messages arrive faster than the background thread can drain them, **the oldest queued messages are overwritten**. Size the queue to handle your expected peak burst.
+
+When the main logger runs asynchronously, Vigil flushes it automatically once per second. Calling `LogSystem::Shutdown()` drains the remaining queue completely before tearing down, ensuring no queued messages are lost on a clean exit.
+
+> [!WARNING]
+> Never call `LogSystem::Shutdown()` while background threads are still logging or while holding `Logger&` references. Stop all worker threads before shutting down. For asynchronous loggers, `OnMessage` hooks also execute on the background worker thread (see [Lifecycle Hooks](hooks.md)).
+
 ---
 
-Previous: [Log Levels](levels.md) | [Back to Guide](README.md) | Next: [Named Loggers](named-loggers.md)
+Previous: [Log Levels](levels.md) | [Back to Guide](README.md) | Next: [Lifecycle Hooks](hooks.md)
