@@ -2,7 +2,7 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "src/**"
       - "include/**"
@@ -11,7 +11,7 @@ on:
       - "CMakeLists.txt"
       - ".github/workflows/security-codeql.yml"
   pull_request:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "src/**"
       - "include/**"
