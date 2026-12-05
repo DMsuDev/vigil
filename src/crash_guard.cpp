@@ -29,7 +29,7 @@
 #if defined(VIGIL_PLATFORM_WINDOWS)
     #include <Windows.h>
     #include <crtdbg.h>
-#else
+#elif !defined(VIGIL_PLATFORM_WEB)
     #include <execinfo.h>
     #include <fcntl.h>
     #include <semaphore.h>
@@ -54,7 +54,7 @@ namespace Constants {
 #if defined(VIGIL_PLATFORM_WINDOWS)
     constexpr DWORD ThreadNameException = 0x406D1388;
     constexpr ULONG StackGuaranteeBytes = 64 * 1024;
-#else
+#elif !defined(VIGIL_PLATFORM_WEB)
     constexpr std::size_t AltStackSize  = 64 * 1024;
 #endif
 }
@@ -68,8 +68,8 @@ struct CrashState
     std::atomic<bool> installed{false};
     std::atomic<bool> claimed{false};   // Set by the first thread that reports a crash.
 
-    CrashCallback          callback;
-    std::vector<fs::path>  reportDirs;
+    CrashCallback         callback;
+    std::vector<fs::path> reportDirs;
 
     // Written by the crashing thread, read by the watchdog after it is woken.
     std::atomic<const char*> reason{"Unknown fatal error"};
@@ -80,7 +80,7 @@ struct CrashState
     HANDLE wake{nullptr};
 #elif defined(VIGIL_PLATFORM_MACOS)
     sem_t* wake{nullptr};
-#else
+#elif !defined(VIGIL_PLATFORM_WEB)
     sem_t  wake;
 #endif
 };
@@ -88,7 +88,7 @@ struct CrashState
 // Intentionally leaked: a crash during static destruction must still find it alive.
 CrashState& g_State = *new CrashState;
 
-#if !defined(VIGIL_PLATFORM_WINDOWS)
+#if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
 thread_local char g_AltStackBuffer[Constants::AltStackSize];
 #endif
 
@@ -101,6 +101,8 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
 #if defined(VIGIL_PLATFORM_WINDOWS)
     TerminateProcess(GetCurrentProcess(), EXIT_FAILURE);
     std::abort();
+#elif defined(VIGIL_PLATFORM_WEB)
+    std::abort();
 #else
     _exit(EXIT_FAILURE);
 #endif
@@ -109,6 +111,9 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
 // Blocks the calling thread forever; the watchdog ends the process.
 [[noreturn]] void Park() noexcept
 {
+#if defined(VIGIL_PLATFORM_WEB)
+    HardExit();
+#else
     for (;;)
     {
 #if defined(VIGIL_PLATFORM_WINDOWS)
@@ -117,12 +122,15 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
         pause();
 #endif
     }
+#endif
 }
 
 unsigned CaptureFrames() noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
     return CaptureStackBackTrace(0, Constants::MaxFrames, g_State.frames, nullptr);
+#elif defined(VIGIL_PLATFORM_WEB)
+    return 0;
 #else
     return static_cast<unsigned>(backtrace(g_State.frames, static_cast<int>(Constants::MaxFrames)));
 #endif
@@ -132,10 +140,14 @@ unsigned long ProcessId() noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
     return GetCurrentProcessId();
+#elif defined(VIGIL_PLATFORM_WEB)
+    return 0;
 #else
     return static_cast<unsigned long>(getpid());
 #endif
 }
+
+#if !defined(VIGIL_PLATFORM_WEB)
 
 void WakeWatchdog() noexcept
 {
@@ -199,8 +211,10 @@ void ArmDeadline() noexcept
 
 #endif
 
+#endif // !defined(VIGIL_PLATFORM_WEB)
+
 // =============================================================================
-// Crash report  (watchdog thread only)
+// Crash report  (watchdog thread on native; synchronous on Web)
 // =============================================================================
 
 // Logs and flushes; falls back to stderr when the logger is not available.
@@ -282,7 +296,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
     return {};
 }
 
-// Builds and delivers the crash report. Runs on the watchdog thread only.
+// Builds and delivers the crash report.
 [[noreturn]] VIGIL_NOINLINE void Report()
 {
     const std::string trace  = CaptureTrace();
@@ -325,7 +339,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
 // =============================================================================
 
 // Entry point for every fatal path. Async-signal-safe: no allocation, no locks.
-// Hands the crash to the watchdog thread and parks the faulting thread.
+// Hands the crash to the watchdog thread on native platforms, or reports directly on Web.
 [[noreturn]] void SignalCrash(const char* reason, bool captureFrames = true) noexcept
 {
     // Only the first crash is reported; the deadline timer covers a crash
@@ -339,9 +353,15 @@ std::string WriteReport(const char* reason, const std::string& trace)
     const unsigned count = captureFrames ? CaptureFrames() : 0;
     g_State.frameCount.store(count, std::memory_order_release);
 
+#if defined(VIGIL_PLATFORM_WEB)
+    Report();
+#else
     WakeWatchdog();
     Park();
+#endif
 }
+
+#if !defined(VIGIL_PLATFORM_WEB)
 
 [[noreturn]] void WatchdogMain() noexcept
 {
@@ -374,6 +394,8 @@ void StartWatchdog()
 
     std::thread(WatchdogMain).detach();
 }
+
+#endif // !defined(VIGIL_PLATFORM_WEB)
 
 // =============================================================================
 // std::terminate handler  (all platforms)
@@ -501,6 +523,14 @@ void InstallPlatformHandlers()
     signal(SIGABRT, &OnAbort);
 }
 
+#elif defined(VIGIL_PLATFORM_WEB)
+
+void InstallPlatformHandlers()
+{
+    // Browser runtimes handle traps via WebAssembly exceptions/traps;
+    // std::terminate() is already hooked in CrashHandler::Install().
+}
+
 #else
 
 const char* DescribeSignal(int signum) noexcept
@@ -554,8 +584,14 @@ std::vector<fs::path> ResolveReportDirs(const fs::path& preferred)
         if (!absolute.empty()) dirs.push_back(std::move(absolute));
     }
 
+#if defined(VIGIL_PLATFORM_WEB)
+    const fs::path temp{ "/tmp" };
+    fs::create_directories(temp, ec);
+    if (!ec) dirs.push_back(temp);
+#else
     fs::path temp = fs::temp_directory_path(ec);
     if (!temp.empty()) dirs.push_back(std::move(temp));
+#endif
 
     return dirs;
 }
@@ -574,9 +610,11 @@ void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirecto
     g_State.callback   = std::move(callback);
     g_State.reportDirs = ResolveReportDirs(reportDirectory);
 
+#if !defined(VIGIL_PLATFORM_WEB)
     // The watchdog and the alt stack must exist before any handler is armed.
     StartWatchdog();
     InstallThreadAltStack();
+#endif
 
     std::set_terminate(&OnTerminate);
     InstallPlatformHandlers();
@@ -590,7 +628,7 @@ void CrashHandler::InstallThreadAltStack() noexcept
 #if defined(VIGIL_PLATFORM_WINDOWS)
     ULONG bytes = Constants::StackGuaranteeBytes;
     SetThreadStackGuarantee(&bytes);
-#else
+#elif !defined(VIGIL_PLATFORM_WEB)
     stack_t stack{};
     stack.ss_sp   = g_AltStackBuffer;
     stack.ss_size = sizeof(g_AltStackBuffer);

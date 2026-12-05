@@ -79,6 +79,13 @@ vigil_configure_warnings(vigil_tests)
 vigil_enable_coverage(vigil_tests)
 vigil_strip_dead_code(vigil_tests)
 
+if(EMSCRIPTEN)
+  target_link_options(vigil_tests PRIVATE
+    "-sPTHREAD_POOL_SIZE=4"
+    "-sEXIT_RUNTIME=1"
+  )
+endif()
+
 # Ensures that if Vigil or its vendor components are shared DLL assets on Windows,
 # they are copied next to the test binary to allow running via CTest seamlessly.
 vigil_copy_runtime_dependencies(vigil_tests)

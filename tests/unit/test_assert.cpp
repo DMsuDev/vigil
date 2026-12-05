@@ -2,7 +2,7 @@
 //   _    __ __ _____ ___ __
 //  | |  / /  _/ ____/  _/ /
 //  | | / // // / __ / // /     Logging and Diagnostics for C++
-//  | |/ // // /_/ // // /___   https://github.com/DMsuDev/vigil
+//  | |/ // // /_/ // // /___   https://github.com
 //  |___/___/\____/___/_____/
 //
 //  Copyright (c) 2026 @DMsuDev. Licensed under the MIT License.
@@ -99,10 +99,10 @@ TEST(AssertTest, DisabledAssertionsAreNoOpsAndVerifyDoesNotTerminate)
 #endif // !VIGIL_ENABLE_ASSERTS
 
 // =============================================================================
-// Failures (death tests, only meaningful with assertions enabled)
+// Failures (death tests, only meaningful with assertions enabled on native OS)
 // =============================================================================
 
-#if defined(VIGIL_ENABLE_ASSERTS)
+#if defined(VIGIL_ENABLE_ASSERTS) && !defined(VIGIL_PLATFORM_WEB)
 
 // The child process runs with LogSystem down, so the report goes to stderr
 // and no background logging thread survives the fork.
@@ -148,4 +148,4 @@ TEST(AssertDeathTest, UsingTheLoggerBeforeInitIsReportedAsMisuse)
                         VIGIL_LOG_NAMED("net", ::vigil::LogLevel::Error, "dropped"));
 }
 
-#endif // VIGIL_ENABLE_ASSERTS
+#endif // VIGIL_ENABLE_ASSERTS && !VIGIL_PLATFORM_WEB

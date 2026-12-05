@@ -1,0 +1,78 @@
+name: "Build (Emscripten)"
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "examples/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/emscripten-build.yml"
+
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "examples/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/emscripten-build.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emscripten-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: >-
+      Emscripten wasm32 C++${{ matrix.standard }} ${{ matrix.build_type }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        standard: [17, 20]
+        build_type: [Debug, Release]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
+        with:
+          version: latest
+
+      - name: Configure
+        run: |
+          emcmake cmake \
+            -S . \
+            -B build \
+            -DCMAKE_CXX_STANDARD=${{ matrix.standard }} \
+            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DVIGIL_BUILD_SHARED=OFF \
+            -DVIGIL_INSTALL=OFF \
+            -DVIGIL_BUILD_EXAMPLES=ON \
+            -DVIGIL_BUILD_TESTS=ON \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=node
+
+      - name: Build
+        run: cmake --build build --config ${{ matrix.build_type }} --parallel
+
+      - name: Test
+        run: |
+          ctest \
+            --test-dir build \
+            -C ${{ matrix.build_type }} \
+            --output-on-failure \
+            --parallel \
+            --timeout 120
