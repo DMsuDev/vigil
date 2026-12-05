@@ -21,7 +21,7 @@
 // VIGIL_ASSERT_NOT_NULL, VIGIL_ASSERT_IN_RANGE and VIGIL_UNREACHABLE_ASSERT.
 //
 // Safe demos run by default. Failure cases abort the process by design, so
-// request them one at a time. Requires -DVIGIL_ENABLE_ASSERTS=ON (the default in Debug).
+// request them one at a time. Requires -DVIGIL_ENABLE_ASSERTS=ON.
 
 namespace {
 
@@ -213,8 +213,10 @@ int main(int argc, char* argv[])
     example::LogSession session("AssertExample", "logs/asserts");
     vigil::Info("Vigil Assertion Example v{}", VIGIL_VERSION_FULL);
 
-#if !defined(VIGIL_ENABLE_ASSERTS)
-    vigil::Warn("Assertions are DISABLED in this build: failure cases will not abort.");
+#if defined(VIGIL_ENABLE_ASSERTS)
+    vigil::Info("Assertions: ENABLED (failure cases will abort the process).");
+#else
+    vigil::Warn("Assertions: DISABLED in this build: failure cases will not abort.");
     vigil::Warn("Rebuild with -DVIGIL_ENABLE_ASSERTS=ON to enable them.");
 #endif
 

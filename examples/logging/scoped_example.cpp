@@ -18,7 +18,7 @@
 #include <thread>
 
 // Scoped logging: automatic entry/exit messages with elapsed time.
-// Requires VIGIL_ENABLE_SCOPED_LOG (on by default in Debug builds).
+// Requires VIGIL_ENABLE_SCOPED_LOG.
 
 namespace {
 

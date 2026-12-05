@@ -246,5 +246,5 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 
 ### Build
 
-- **Debug-dependent defaults are decided at configure time**, which is why multi-config generators apply them to every configuration.
+- **Debug-dependent options are resolved per configuration** through generator expressions, so one multi-config build can have assertions on in `Debug` and off in `Release`. See [Configuration Details](getting-started.md#configuration-details).
 - **Windows crash/consumer tests need an explicit build type**: the harness forwards `CMAKE_BUILD_TYPE` to `ctest --build-and-test`, and multi-config generators leave it empty.

@@ -1,6 +1,6 @@
 # Assertions
 
-Assertion macros validate invariants at runtime and terminate the process on failure. They are active when `VIGIL_ENABLE_ASSERTS` is defined (enabled by default in Debug builds).
+Assertion macros validate invariants at runtime and terminate the process on failure. They are active when `VIGIL_ENABLE_ASSERTS` is defined (see [Configuration Details](../getting-started.md#configuration-details) for its default).
 
 ```cpp
 int  value = 42;

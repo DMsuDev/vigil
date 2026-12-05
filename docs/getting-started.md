@@ -142,7 +142,7 @@ Pass options during configuration using `-DOPTION=VALUE`. Options marked _"when 
 
 ### Configuration Details
 
-- **Multi-config generators:** All presets in `CMakePresets.json` use multi-config generators (`Ninja Multi-Config` or `Visual Studio 18 2026`) with `Debug` and `Release` configurations. Because `VIGIL_ENABLE_ASSERTS` and `VIGIL_ENABLE_SCOPED_LOG` are evaluated at configure time, presets set them explicitly (`ON` in `dev` and `ci`, `OFF` in `package-*`).
+- **Multi-config generators:** Both `VIGIL_ENABLE_ASSERTS` and `VIGIL_ENABLE_SCOPED_LOG` default to `AUTO`, which resolves per configuration. In a multi-config build, `Debug` gets the Debug default and `Release` gets the Release default. Pass `ON` or `OFF` explicitly to override it for every configuration.
 - **Public definitions:** `VIGIL_ENABLE_STACK_TRACE`, `VIGIL_ENABLE_ASSERTS`, `VIGIL_ENABLE_SCOPED_LOG`, `VIGIL_SHARED_LIBRARY`, and `/Zc:preprocessor` (on MSVC) propagate automatically to targets linking `vigil::vigil`.
 - **Compile-time log filtering:** Define `VIGIL_ACTIVE_LOG_LEVEL` on your target (from `0` Trace to `6` Off; e.g., `VIGIL_ACTIVE_LOG_LEVEL=2` for `Info` and above) to strip `VIGIL_LOG_*` calls at compile time. See [Log Levels](guide/levels.md).
 
@@ -153,6 +153,6 @@ Pass options during configuration using `-DOPTION=VALUE`. Options marked _"when 
 - **Fatal error: `VIGIL_INSTALL=ON requires VIGIL_USE_SYSTEM_FMT=ON`:** Installing Vigil requires a system `fmt` library because `fmt` headers are included by Vigil's public headers. Enable `-DVIGIL_USE_SYSTEM_FMT=ON` or use one of the `*-package-*` presets.
 - **Preprocessor errors on MSVC (`__VA_OPT__`):** Link against `vigil::vigil` via CMake, or add `/Zc:preprocessor` manually if using `pkg-config`.
 - **Stack traces show addresses without file or line numbers:** Compile with debug symbols (`-g` on GCC/Clang, or generate a `.pdb` on MSVC). Stripped binaries only resolve exported symbols or raw addresses.
-- **Nothing is logged and `stderr` prints a warning:** Logging was called before `LogSystem::Init()` or after `Shutdown()`. In Debug builds, this triggers an assertion failure. See [Writing Messages](guide/writing-messages.md).
+- **Nothing is logged and `stderr` prints a warning:** Logging was called before `LogSystem::Init()` or after `Shutdown()`. In Debug builds with `VIGIL_ENABLE_ASSERTS` enabled, this also triggers an assertion failure. See [Writing Messages](guide/writing-messages.md).
 - **Broken Unicode characters on Windows:** Call `vigil::EnableUTF8Console()` before writing to `stdout`. See [Utilities](guide/utilities.md).
 - **Running crash or consumer tests without presets:** When configuring manually with a multi-config generator, pass the configuration explicitly when running CTest (e.g., `ctest --test-dir build -C Release -L crash`), or use the `*-consumer-*` presets directly.

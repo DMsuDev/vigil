@@ -1,6 +1,6 @@
 # Scoped Logging
 
-Scoped logging automatically records entry and exit messages with elapsed execution time for functions and code blocks. Enable it with `-DVIGIL_ENABLE_SCOPED_LOG=ON` (enabled by default in Debug builds; compiles to nothing when disabled).
+Scoped logging automatically records entry and exit messages with elapsed execution time for functions and code blocks. Enable it with `-DVIGIL_ENABLE_SCOPED_LOG=ON` (see [Configuration Details](../getting-started.md#configuration-details) for its default; compiles to nothing when disabled).
 
 ```cpp
 static void LoadAssets()
