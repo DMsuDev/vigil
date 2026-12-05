@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-05
+
+### 🚀 Features
+
+- Add Emscripten and WebAssembly support ([b35bee8](https://github.com/DMsuDev/Vigil/commit/b35bee86f41c1d7d70245dc7537aee9781e751b7))
+
+  - Detect VIGIL_PLATFORM_WEB and VIGIL_ARCH_WASM and enable GCC/Clang visibility attributes
+  - Default stack traces off, enforce static builds, and skip native crash tests on Emscripten
+  - Adapt CrashHandler to report synchronously via std::terminate without background threads or POSIX signals
+  - Configure Emscripten flags for unit tests and skip fork-based death tests on WebAssembly
+
+- Update branch triggers to include 'dev' for all build workflows ([df4a861](https://github.com/DMsuDev/Vigil/commit/df4a86103aaf5e96bef45880aaf543c2b98ab145))
+
+- Add Emscripten build badge to README ([77db4f4](https://github.com/DMsuDev/Vigil/commit/77db4f441db3166dea6a454c48dca031aab3290c))
+
+### 🐛 Bug Fixes
+
+- Enable Emscripten pthread and exception flags globally for tests ([8b3194b](https://github.com/DMsuDev/Vigil/commit/8b3194babcc2fca12f6c77d221bcc7f0e50b14b8))
+
+- Remove 'dev' branch from push and pull_request triggers ([67870f4](https://github.com/DMsuDev/Vigil/commit/67870f480ef5db0877de685d3d6677c5693cb8d7))
+
+### 🔧 Maintenance
+
+- Add Emscripten build and test workflow ([3bd0258](https://github.com/DMsuDev/Vigil/commit/3bd0258a8327a129d7d87cf70724a5bac2e987f5))
+
+  - Add .github/workflows/emscripten-build.yml targeting C++17 and C++20 in Debug and Release
+  - Run unit tests under Node.js via CMAKE_CROSSCOMPILING_EMULATOR
+
 ## [0.9.1] - 2026-12-05
 
 ### 🚜 Refactor
