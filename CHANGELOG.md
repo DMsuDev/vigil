@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-05
+
+### 🚜 Refactor
+
+- Support per-configuration feature defaults with AUTO mode ([eb134fa](https://github.com/DMsuDev/Vigil/commit/eb134fa95632c6e6632a98e15962a9bd4517af33))
+
+  Replace configure-time boolean resolution in `vigil_option_debug_default` with a tri-state `AUTO`/`ON`/`OFF` cache string evaluated at generate time via generator expressions. This prevents debug-only defaults (such as asserts and scoped logging) from leaking into Release builds when using multi-config generators like Visual Studio or Ninja Multi-Config.
+
+### 🛠️ Build System
+
+- Refine vigil_option_debug_default for multi-config support [skip ci] ([4b03c2d](https://github.com/DMsuDev/Vigil/commit/4b03c2d955d94757236200682a417b0e3384e2c9))
+
+### 📚 Documentation
+
+- Reorganize user guide and document all config structs ([2bf727a](https://github.com/DMsuDev/Vigil/commit/2bf727a176d0b91ce9d54d35a91fb88d43d4958f))
+
+  - Add a Configuration page covering LogSystemConfig, LoggerConfig, FileSinkConfig, FileOpenMode and FileCreationMode with defaults, behavior and examples.
+  - Merge writing-related topics into Writing Messages: free functions vs VIGIL_LOG_* macros, Logger handles, named loggers, VIGIL_LOG_NAMED and rate-limited messages. Merge async logging into Sinks & Flushing.
+  - Rewrite Quickstart as a short walkthrough, replace C++20-only designated initializers with C++17-compatible examples, and fix outdated crash handling, version and uninitialized-use descriptions.
+
 ## [0.9.0] - 2026-12-02
 
 ### 💥 Breaking Changes
