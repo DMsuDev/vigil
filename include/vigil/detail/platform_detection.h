@@ -8,19 +8,6 @@
 /**
  * @file platform_detection.h
  * @brief Compile-time detection of the build environment.
- *
- * This header centralizes compile-time detection of the target operating
- * system, CPU architecture and compiler toolchain used to build Vigil.
- *
- * During a standard build, these macros are typically supplied by the build
- * system through CMake using `target_compile_definitions()`. When such
- * definitions are unavailable (for example, when Vigil is integrated directly
- * into another project), the required information is automatically derived
- * from the compiler's predefined macros.
- *
- * The macros exposed by this header provide a consistent abstraction layer
- * used throughout the library for compiler-specific attributes, symbol
- * visibility, platform-dependent implementations and optimization utilities.
  */
 
 // ============================================================================
@@ -46,9 +33,13 @@
  */
 #if !defined(VIGIL_PLATFORM_WINDOWS) && \
     !defined(VIGIL_PLATFORM_LINUX)   && \
-    !defined(VIGIL_PLATFORM_MACOS)
+    !defined(VIGIL_PLATFORM_MACOS)   && \
+    !defined(VIGIL_PLATFORM_WEB)
 
-    #if defined(_WIN32) || defined(__CYGWIN__)
+    #if defined(__EMSCRIPTEN__)
+        #define VIGIL_PLATFORM_WEB 1
+
+    #elif defined(_WIN32) || defined(__CYGWIN__)
         #define VIGIL_PLATFORM_WINDOWS 1
 
         // Reduce the amount of declarations pulled in by <Windows.h> and prevent
@@ -83,7 +74,8 @@
 /// system (e.g. two VIGIL_PLATFORM_* defines passed simultaneously via CMake).
 #if (defined(VIGIL_PLATFORM_WINDOWS) + \
      defined(VIGIL_PLATFORM_LINUX)   + \
-     defined(VIGIL_PLATFORM_MACOS)) > 1
+     defined(VIGIL_PLATFORM_MACOS) + \
+     defined(VIGIL_PLATFORM_WEB)) > 1
     #error "[Vigil] Multiple target platforms defined simultaneously."
 #endif
 
@@ -104,8 +96,11 @@
 #elif defined(VIGIL_PLATFORM_LINUX)
     #define VIGIL_PLATFORM_NAME "Linux"
 
+#elif defined(VIGIL_PLATFORM_WEB)
+    #define VIGIL_PLATFORM_NAME "WebAssembly"
+
 #else
-    #error "[Vigil] Target platform is not supported. Vigil currently supports Windows, Linux and macOS only."
+    #error "[Vigil] Target platform is not supported. Vigil currently supports Windows, Linux, macOS and WebAssembly only."
 #endif
 
 // ============================================================================
@@ -116,7 +111,8 @@
 /// system (e.g. two VIGIL_ARCH_* defines passed simultaneously via CMake).
 #if (defined(VIGIL_ARCH_X64)    + \
      defined(VIGIL_ARCH_X86)    + \
-     defined(VIGIL_ARCH_ARM64)) > 1
+     defined(VIGIL_ARCH_ARM64) + \
+     defined(VIGIL_ARCH_WASM)) > 1
     #error "[Vigil] Multiple target architectures defined simultaneously."
 #endif
 
@@ -130,6 +126,7 @@
  * Officially validated architectures:
  * - x86_64
  * - ARM64 / AArch64
+ * - WebAssembly (via Emscripten)
  *
  * Experimental:
  * - x86 (32-bit)
@@ -141,7 +138,8 @@
  */
 #if !defined(VIGIL_ARCH_X64) && \
     !defined(VIGIL_ARCH_X86) && \
-    !defined(VIGIL_ARCH_ARM64)
+    !defined(VIGIL_ARCH_ARM64) && \
+    !defined(VIGIL_ARCH_WASM)
 
     #if defined(__x86_64__) || defined(_M_X64)
         #define VIGIL_ARCH_X64 1
@@ -152,8 +150,11 @@
     #elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
         #define VIGIL_ARCH_ARM64 1
 
+    #elif defined(__wasm__) || defined(__wasm32__) || defined(__wasm64__)
+        #define VIGIL_ARCH_WASM 1
+
     #else
-        #error "[Vigil] Unsupported CPU architecture. Vigil currently supports x86_64, x86 (32-bit) and ARM64 only."
+        #error "[Vigil] Unsupported CPU architecture. Vigil currently supports x86_64, x86 (32-bit), ARM64 and WebAssembly only."
     #endif
 
 #endif // !defined(VIGIL_ARCH_*)
@@ -180,6 +181,9 @@
 
 #elif defined(VIGIL_ARCH_X86)
     #define VIGIL_ARCH_NAME "x86"
+
+#elif defined(VIGIL_ARCH_WASM)
+    #define VIGIL_ARCH_NAME "WebAssembly"
 #endif
 
 // ============================================================================

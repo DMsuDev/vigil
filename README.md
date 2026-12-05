@@ -23,7 +23,7 @@
 
 **Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com/gabime/spdlog). Overall, the library serves as a shared set of utilities for my own projects.
 
-Vigil supports **C++17 and later** on **Linux**, **Windows**, and **macOS**.
+Vigil supports **C++17 and later** on **Linux**, **Windows**, **macOS** and **WebAssembly (Emscripten)**.
 
 ## Features
 

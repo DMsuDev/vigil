@@ -66,7 +66,14 @@ option(VIGIL_BUILD_TESTS           "Build Vigil's unit-test suite."             
 option(VIGIL_BUILD_EXAMPLES        "Build Vigil's example programs."                                   ${PROJECT_IS_TOP_LEVEL})
 option(VIGIL_BUILD_WARNINGS        "Enable strict compiler warning suites."                            ${PROJECT_IS_TOP_LEVEL})
 option(VIGIL_WARNINGS_AS_ERRORS    "Treat compiler warnings as hard errors."                           OFF)
-option(VIGIL_ENABLE_STACK_TRACE    "Enable cross-platform call stack capture and symbolication"        ON )
+
+if(EMSCRIPTEN)
+  set(_vigil_stack_trace_default OFF)
+else()
+  set(_vigil_stack_trace_default ON)
+endif()
+
+option(VIGIL_ENABLE_STACK_TRACE    "Enable cross-platform call stack capture and symbolication"        ${_vigil_stack_trace_default})
 option(VIGIL_USE_SYSTEM_FMT        "Use system-installed fmt library"                                  ${VIGIL_INSTALL})
 
 vigil_option_debug_default(VIGIL_ENABLE_ASSERTS
@@ -88,6 +95,23 @@ message(STATUS "Vigil: Using system-installed fmt library: ${VIGIL_USE_SYSTEM_FM
 
 if (DEFINED CMAKE_TOOLCHAIN_FILE)
   message(STATUS "Using toolchain file: \"${CMAKE_TOOLCHAIN_FILE}\"")
+endif()
+
+if(EMSCRIPTEN AND VIGIL_BUILD_SHARED)
+  message(FATAL_ERROR
+    "[Vigil] Emscripten builds use static libraries. "
+    "Set VIGIL_BUILD_SHARED=OFF; native platforms remain unchanged.")
+endif()
+
+if(EMSCRIPTEN AND VIGIL_ENABLE_STACK_TRACE)
+  message(FATAL_ERROR
+    "[Vigil] VIGIL_ENABLE_STACK_TRACE is not supported on Emscripten/WebAssembly. "
+    "Set VIGIL_ENABLE_STACK_TRACE=OFF.")
+endif()
+
+if(EMSCRIPTEN AND VIGIL_CRASH_TESTS)
+  message(WARNING "[Vigil] VIGIL_CRASH_TESTS requires native OS signals/processes and is skipped on Emscripten.")
+  set(VIGIL_CRASH_TESTS OFF)
 endif()
 
 if(VIGIL_INSTALL AND NOT VIGIL_USE_SYSTEM_FMT)

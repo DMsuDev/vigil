@@ -9,50 +9,18 @@
 
 /**
  * @file symbol_export.h
- * @brief Shared library symbol visibility utilities.
+ * @brief Symbol visibility macro (`VIGIL_API`) for shared library builds.
  *
- * Provides a portable abstraction for controlling symbol visibility when
- * building or consuming Vigil as a shared library.
- *
- * Platform-specific mechanisms such as `__declspec(dllexport)` and
- * `__attribute__((visibility("default")))` are hidden behind a single
- * public macro.
- *
- * Build configuration macros are supplied by CMake:
- * - `VIGIL_SHARED_LIBRARY` indicates that Vigil is built or consumed as a shared library.
- * - `VIGIL_EXPORT_SYMBOLS` is defined only while building the Vigil library itself.
- *
- * When neither macro is defined, Vigil is assumed to be used as a static
- * library and no visibility attributes are emitted
+ * Driven by CMake via `VIGIL_SHARED_LIBRARY` and `VIGIL_EXPORT_SYMBOLS`.
+ * Expands to empty when building or consuming Vigil as a static library.
  */
 
 // ============================================================================
 // Symbol Export
 // ============================================================================
 
-/**
- * @def VIGIL_API
- * @brief Declares a public symbol export or import for shared library builds.
- *
- * Apply this macro to every public class, function or global variable that
- * forms part of Vigil's shared library interface.
- *
- * Depending on the target platform and build configuration, the macro
- * expands to the appropriate import/export attribute or to an empty
- * definition for static library builds.
- *
- * @note This macro has no effect for static library builds.
- *
- * @code
- * class VIGIL_API Logger
- * {
- * public:
- *     void Log(std::string_view message);
- * };
- *
- * VIGIL_API void Initialize();
- * @endcode
- */
+/// @def VIGIL_API
+/// @brief Marks a public symbol for export/import in shared builds; no-op in static builds.
 #if defined(VIGIL_SHARED_LIBRARY)
 
     // ---- Windows / Cygwin ------------------------------------------------
@@ -65,8 +33,8 @@
             #define VIGIL_API __declspec(dllimport)
         #endif
 
-    // ---- GCC/Clang visible platforms (Linux, macOS, etc.) ----------------
-    #elif defined(VIGIL_PLATFORM_LINUX) || defined(VIGIL_PLATFORM_MACOS)
+    // ---- GCC/Clang visible platforms (Linux, macOS, Emscripten, etc.) ----
+    #elif defined(VIGIL_COMPILER_GCC) || defined(VIGIL_COMPILER_CLANG)
         #define VIGIL_API __attribute__((visibility("default")))
 
     // ---- Unknown platform ------------------------------------------------
