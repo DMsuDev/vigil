@@ -68,35 +68,37 @@ endfunction()
 # ------------------------------------------------------------------------------
 # vigil_option_debug_default(<name> <docstring> <default> <debug_default>)
 #
-# Declares a BOOL option with a different default for Debug and RelWithDebInfo,
-# including multi-config generators. Existing cache values are preserved.
+# Declares a feature switch whose cache value is AUTO (default), ON or OFF.
+#   - ON / OFF: explicit user choice, applied to every configuration.
+#   - AUTO:     resolved per configuration at generate time: <debug_default>
+#               for Debug and RelWithDebInfo, <default> otherwise.
 #
-# Note: the default is resolved at configure time. With multi-config generators
-# (Visual Studio, Xcode, Ninja Multi-Config) a single value applies to every
-# configuration, so Release builds get the debug default as well.
+# Sets <name>_ENABLED in the caller's scope to a generator expression that
+# evaluates to ON or OFF, so it works with multi-config generators. Use it as:
+#   $<$<BOOL:${<name>_ENABLED}>:DEFINE>
 # ------------------------------------------------------------------------------
 
 function(vigil_option_debug_default name docstring default debug_default)
-  # Must be captured BEFORE option(), after that call the cache entry always
-  # exists, so this is the only point where "never set by the user" is
-  # distinguishable from "left at the default".
-  if(DEFINED CACHE{${name}})
-    set(_user_set TRUE)
+  if(NOT DEFINED CACHE{${name}})
+    set(${name} AUTO CACHE STRING "${docstring} (AUTO: per configuration)")
+  endif()
+  set_property(CACHE ${name} PROPERTY STRINGS AUTO ON OFF)
+
+  string(TOUPPER "${${name}}" _value)
+  if(NOT _value MATCHES "^(AUTO|ON|OFF|TRUE|FALSE|YES|NO|Y|N|1|0)$")
+    message(FATAL_ERROR "[Vigil] ${name}='${${name}}' is invalid. Use AUTO, ON or OFF.")
+  endif()
+
+  if(_value STREQUAL "AUTO")
+    set(_match "$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>")
+    set(_expr "$<IF:${_match},${debug_default},${default}>")
+  elseif(${name})
+    set(_expr ON)
   else()
-    set(_user_set FALSE)
+    set(_expr OFF)
   endif()
 
-  option(${name} "${docstring}" ${default})
-
-  if(NOT _user_set)
-    if("Debug" IN_LIST CMAKE_CONFIGURATION_TYPES OR "RelWithDebInfo" IN_LIST CMAKE_CONFIGURATION_TYPES)
-      set(${name} ${debug_default} CACHE BOOL "${docstring}" FORCE)
-      message(STATUS "Vigil: '${name}' defaulted to ${debug_default} for multi-config build.")
-    elseif(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-      set(${name} ${debug_default} CACHE BOOL "${docstring}" FORCE)
-      message(STATUS "Vigil: '${name}' defaulted to ${debug_default} for ${CMAKE_BUILD_TYPE} build.")
-    endif()
-  endif()
+  set(${name}_ENABLED "${_expr}" PARENT_SCOPE)
 endfunction()
 
 # ------------------------------------------------------------------------------

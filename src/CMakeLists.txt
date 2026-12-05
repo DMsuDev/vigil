@@ -195,13 +195,11 @@ if(VIGIL_ENABLE_STACK_TRACE)
   endif()
 endif()
 
-if(VIGIL_ENABLE_SCOPED_LOG)
-  target_compile_definitions(vigil PUBLIC VIGIL_ENABLE_SCOPED_LOG)
-endif()
-
-if(VIGIL_ENABLE_ASSERTS)
-  target_compile_definitions(vigil PUBLIC VIGIL_ENABLE_ASSERTS)
-endif()
+target_compile_definitions(vigil
+  PUBLIC
+    $<$<BOOL:${VIGIL_ENABLE_SCOPED_LOG_ENABLED}>:VIGIL_ENABLE_SCOPED_LOG>
+    $<$<BOOL:${VIGIL_ENABLE_ASSERTS_ENABLED}>:VIGIL_ENABLE_ASSERTS>
+)
 
 # ------------------------------------------------------------------------------
 #  Dependency Linking Setup

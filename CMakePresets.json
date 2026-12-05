@@ -26,8 +26,6 @@
         "VIGIL_BUILD_WARNINGS": true,
         "VIGIL_WARNINGS_AS_ERRORS": false,
         "VIGIL_ENABLE_STACK_TRACE": true,
-        "VIGIL_ENABLE_ASSERTS": false,
-        "VIGIL_ENABLE_SCOPED_LOG": false,
         "VIGIL_ENABLE_CLANG_TIDY": false
       }
     },
@@ -37,9 +35,7 @@
       "description": "Day-to-day development: unit tests, examples, asserts and scoped logging.",
       "cacheVariables": {
         "VIGIL_BUILD_TESTS": true,
-        "VIGIL_BUILD_EXAMPLES": true,
-        "VIGIL_ENABLE_ASSERTS": true,
-        "VIGIL_ENABLE_SCOPED_LOG": true
+        "VIGIL_BUILD_EXAMPLES": true
       }
     },
     {
