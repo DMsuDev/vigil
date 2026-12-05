@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide covers system requirements, integrating Vigil into your CMake build, configuration options, presets, and troubleshooting. For API usage and features, see the [User Guide](guide/README.md).
+This guide covers system requirements, integrating Vigil into your CMake build, and configuration options. For API usage and features, see the [User Guide](guide/README.md).
 
 ## Contents
 
@@ -16,7 +16,6 @@ This guide covers system requirements, integrating Vigil into your CMake build, 
     - [Core Library](#core-library)
     - [Warnings, Tooling \& Tests](#warnings-tooling--tests)
     - [Configuration Details](#configuration-details)
-  - [CMake Presets](#cmake-presets)
   - [Troubleshooting](#troubleshooting)
 
 ## Requirements
@@ -146,28 +145,6 @@ Pass options during configuration using `-DOPTION=VALUE`. Options marked _"when 
 - **Multi-config generators:** All presets in `CMakePresets.json` use multi-config generators (`Ninja Multi-Config` or `Visual Studio 18 2026`) with `Debug` and `Release` configurations. Because `VIGIL_ENABLE_ASSERTS` and `VIGIL_ENABLE_SCOPED_LOG` are evaluated at configure time, presets set them explicitly (`ON` in `dev` and `ci`, `OFF` in `package-*`).
 - **Public definitions:** `VIGIL_ENABLE_STACK_TRACE`, `VIGIL_ENABLE_ASSERTS`, `VIGIL_ENABLE_SCOPED_LOG`, `VIGIL_SHARED_LIBRARY`, and `/Zc:preprocessor` (on MSVC) propagate automatically to targets linking `vigil::vigil`.
 - **Compile-time log filtering:** Define `VIGIL_ACTIVE_LOG_LEVEL` on your target (from `0` Trace to `6` Off; e.g., `VIGIL_ACTIVE_LOG_LEVEL=2` for `Info` and above) to strip `VIGIL_LOG_*` calls at compile time. See [Log Levels](guide/levels.md).
-
-## CMake Presets
-
-`CMakePresets.json` provides ready-made presets following `<platform>-<family>` (`windows-vs`, `windows-ninja`, `linux`, `macos`), all configured as multi-config builds (`Debug` and `Release`):
-
-| Family            | Purpose                                                                                                          |
-| :---------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `dev`             | Day-to-day development: unit tests, examples, assertions, and scoped logging enabled.                            |
-| `dev-shared`      | Same as `dev`, building Vigil as a shared library.                                                               |
-| `ci`              | Same as `dev`, with warnings as errors (plus `clang-tidy` on Ninja presets).                                     |
-| `package-static`  | Install configuration with system `fmt`, static library, and no tests or examples.                               |
-| `package-shared`  | Install configuration with system `fmt`, shared library, and no tests or examples.                               |
-| `consumer-full`   | Runs consumer (`find_package`, `FetchContent`, `add_subdirectory`) and crash tests against an installed package. |
-| `consumer-source` | Runs consumer and crash tests from source without the `find_package` test.                                       |
-
-```bash
-cmake --preset linux-dev
-cmake --build --preset linux-dev-debug
-ctest --preset linux-dev-debug
-```
-
-`windows-ninja-*` presets invoke `cl` via `Ninja Multi-Config` and must be run from a Visual Studio Developer shell. Build outputs go to `build/<preset>` and installs to `install/<preset>`.
 
 ## Troubleshooting
 

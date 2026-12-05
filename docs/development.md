@@ -8,6 +8,7 @@ Everything required to work on Vigil day to day: building, testing, static analy
   - [Contents](#contents)
   - [Prerequisites](#prerequisites)
   - [Building](#building)
+    - [CMake Presets](#cmake-presets)
     - [Build Checks for Contributors](#build-checks-for-contributors)
   - [Testing](#testing)
     - [Testing Guidelines](#testing-guidelines)
@@ -27,7 +28,7 @@ Everything required to work on Vigil day to day: building, testing, static analy
 
 ## Building
 
-Use a preset from `CMakePresets.json` (see [CMake Presets](getting-started.md#cmake-presets)):
+Use a preset from `CMakePresets.json` (see [CMake Presets](#cmake-presets)):
 
 ```bash
 cmake --preset linux-dev
@@ -42,6 +43,30 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
+
+### CMake Presets
+
+`CMakePresets.json` provides ready-made presets following `<platform>-<family>` (`windows-vs`, `windows-ninja`, `linux`, `macos`), all configured as multi-config builds (`Debug` and `Release`):
+
+| Family            | Purpose                                                                                                                            |
+| :---------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `dev`             | Day-to-day development: unit tests and examples. Assertions and scoped logging follow the per-configuration default (on in Debug). |
+| `dev-shared`      | Same as `dev`, building Vigil as a shared library.                                                                                 |
+| `ci`              | Same as `dev`, with warnings as errors (plus `clang-tidy` on Ninja presets).                                                       |
+| `package-static`  | Install configuration with system `fmt`, static library, and no tests or examples.                                                 |
+| `package-shared`  | Install configuration with system `fmt`, shared library, and no tests or examples.                                                 |
+| `consumer-full`   | Runs consumer (`find_package`, `FetchContent`, `add_subdirectory`) and crash tests against an installed package.                   |
+| `consumer-source` | Runs consumer and crash tests from source without the `find_package` test.                                                         |
+
+Presets do not set `VIGIL_ENABLE_ASSERTS` or `VIGIL_ENABLE_SCOPED_LOG`, so each configuration keeps its own default (see [Configuration Details](getting-started.md#configuration-details)).
+
+```bash
+cmake --preset linux-dev
+cmake --build --preset linux-dev-debug
+ctest --preset linux-dev-debug
+```
+
+`windows-ninja-*` presets invoke `cl` via `Ninja Multi-Config` and must be run from a Visual Studio Developer shell. Build outputs go to `build/<preset>` and installs to `install/<preset>`.
 
 ### Build Checks for Contributors
 

@@ -102,7 +102,7 @@ int main()
 
 | Document                                   | Contents                                                                                                               |
 | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| [Getting started](docs/getting-started.md) | Requirements, installation, CMake options and presets, and troubleshooting                                             |
+| [Getting started](docs/getting-started.md) | Requirements, installation, CMake options, and troubleshooting                                                         |
 | [User guide](docs/guide/README.md)         | Quickstart, configuration, logging, hooks, rate limiting, assertions, scoped logging, stack traces, and crash handling |
 | [Architecture](docs/architecture.md)       | Internal layers, threading model, crash pipeline, build system, and design decisions                                   |
 | [Development](docs/development.md)         | Building, testing, CI, code style, commits, and releases                                                               |
