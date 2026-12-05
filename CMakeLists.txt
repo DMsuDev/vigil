@@ -165,6 +165,14 @@ configure_file(
 )
 
 # ------------------------------------------------------------------------------
+#  Emscripten Test Runtime Flags
+# ------------------------------------------------------------------------------
+if(EMSCRIPTEN AND VIGIL_BUILD_TESTS)
+  add_compile_options(-pthread -fexceptions)
+  add_link_options(-pthread -fexceptions)
+endif()
+
+# ------------------------------------------------------------------------------
 #  Third-Party / Vendor Dependencies
 # ------------------------------------------------------------------------------
 add_subdirectory(vendor)
