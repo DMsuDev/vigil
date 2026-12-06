@@ -39,7 +39,7 @@ include(FetchContent)
 FetchContent_Declare(
   vigil
   GIT_REPOSITORY https://github.com/DMsuDev/vigil.git
-  GIT_TAG        v0.9.0 # Replace with your target release tag
+  GIT_TAG        v0.10.1 # Replace with your target release tag
   GIT_SHALLOW    TRUE
 )
 
