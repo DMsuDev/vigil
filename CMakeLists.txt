@@ -165,9 +165,11 @@ configure_file(
 )
 
 # ------------------------------------------------------------------------------
-#  Emscripten Test Runtime Flags
+#  Emscripten Runtime Flags
 # ------------------------------------------------------------------------------
-if(EMSCRIPTEN AND VIGIL_BUILD_TESTS)
+if(EMSCRIPTEN)
+  # Every object linked into the final binary (Vigil, fmt, spdlog, tests) must
+  # be built with the same -pthread/-fexceptions settings.
   add_compile_options(-pthread -fexceptions)
   add_link_options(-pthread -fexceptions)
 endif()

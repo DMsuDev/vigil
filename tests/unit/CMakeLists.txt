@@ -81,8 +81,8 @@ vigil_strip_dead_code(vigil_tests)
 
 if(EMSCRIPTEN)
   target_link_options(vigil_tests PRIVATE
-    "-sPTHREAD_POOL_SIZE=4"
-    "-sEXIT_RUNTIME=1"
+    "-sPTHREAD_POOL_SIZE=4"   # must be >= max concurrent threads or join() deadlocks
+    "-sEXIT_RUNTIME=1"        # terminate process when main() returns
   )
 endif()
 

@@ -202,6 +202,16 @@ target_compile_definitions(vigil
 )
 
 # ------------------------------------------------------------------------------
+#  Emscripten / WebAssembly Requirements
+# ------------------------------------------------------------------------------
+if(EMSCRIPTEN)
+  # Vigil throws/catches exceptions and its async logging uses std::thread, but
+  # Emscripten disables both by default. PUBLIC so consumers inherit the flags.
+  target_compile_options(vigil PUBLIC -pthread -fexceptions)
+  target_link_options(vigil PUBLIC -pthread -fexceptions)
+endif()
+
+# ------------------------------------------------------------------------------
 #  Dependency Linking Setup
 # ------------------------------------------------------------------------------
 find_package(Threads REQUIRED)
@@ -248,6 +258,14 @@ if(VIGIL_INSTALL)
   set(export_name           "vigil-targets")
   set(pkgconfig_install_dir "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
   set(pkg_config_file       "${PROJECT_BINARY_DIR}/${PROJECT_NAME}.pc")
+
+  # Always TRUE/FALSE so the @VIGIL_BUILT_FOR_EMSCRIPTEN@ substitution in
+  # VigilConfig.cmake.in is never empty (EMSCRIPTEN is undefined on native builds).
+  if(EMSCRIPTEN)
+    set(VIGIL_BUILT_FOR_EMSCRIPTEN TRUE)
+  else()
+    set(VIGIL_BUILT_FOR_EMSCRIPTEN FALSE)
+  endif()
 
   # ----------------------------------------------------------------------------
   # Target & Header Installation:

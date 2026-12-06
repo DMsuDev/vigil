@@ -10,6 +10,28 @@
 @PACKAGE_INIT@
 
 # ------------------------------------------------------------------------------
+#  Platform Compatibility Guard
+# ------------------------------------------------------------------------------
+
+# Report "not found" instead of aborting, so optional find_package() calls
+# (without REQUIRED) keep working when the package targets another platform.
+set(_vigil_is_emscripten @VIGIL_BUILT_FOR_EMSCRIPTEN@)
+
+if(_vigil_is_emscripten AND NOT EMSCRIPTEN)
+  set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+  set(${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+    "Vigil was installed for Emscripten, but the current build is native. Install a native Vigil build.")
+  return()
+endif()
+
+if(NOT _vigil_is_emscripten AND EMSCRIPTEN)
+  set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+  set(${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+    "Vigil was installed for a native target, but the current build is Emscripten. Install a Vigil build compiled with emcmake.")
+  return()
+endif()
+
+# ------------------------------------------------------------------------------
 #  Internal Dependencies
 # ------------------------------------------------------------------------------
 
