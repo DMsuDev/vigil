@@ -347,6 +347,10 @@ function(vigil_enable_coverage target)
     return()
   endif()
 
+  if(EMSCRIPTEN)
+    message(WARNING "vigil_enable_coverage: code coverage is not supported on Emscripten.")
+  endif()
+
   if(NOT TARGET "${target}")
     message(FATAL_ERROR "vigil_enable_coverage: target '${target}' does not exist.")
   endif()
