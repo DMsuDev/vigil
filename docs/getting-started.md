@@ -121,7 +121,7 @@ Pass options during configuration using `-DOPTION=VALUE`. Options marked _"when 
 | :------------------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------ |
 | `VIGIL_BUILD_SHARED`       | Value of `BUILD_SHARED_LIBS`                  | Build Vigil as a shared library instead of static.                                          |
 | `VIGIL_USE_SYSTEM_FMT`     | Value of `VIGIL_INSTALL`                      | Link against a system `fmt` instead of the bundled copy (required when `VIGIL_INSTALL=ON`). |
-| `VIGIL_ENABLE_STACK_TRACE` | `ON`                                          | Enable cross-platform call stack capture and symbolication.                                 |
+| `VIGIL_ENABLE_STACK_TRACE` | `ON (forced OFF on Emscripten)`               | Enable cross-platform call stack capture and symbolication.                                 |
 | `VIGIL_ENABLE_ASSERTS`     | `ON` in Debug/RelWithDebInfo, `OFF` otherwise | Enable runtime assertion macros (compiled out when `OFF`).                                  |
 | `VIGIL_ENABLE_SCOPED_LOG`  | `ON` in Debug/RelWithDebInfo, `OFF` otherwise | Enable RAII scoped entry/exit trace logging.                                                |
 | `VIGIL_INSTALL`            | `OFF`                                         | Generate install targets, `VigilConfig.cmake`, and `Vigil.pc`.                              |
