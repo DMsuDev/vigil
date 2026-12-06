@@ -35,20 +35,19 @@ env:
 
 jobs:
   coverage:
-    name: Coverage (Linux gcc-13)
+    name: Coverage (Linux GCC)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install gcovr
+      - name: Install lcov
 
-        run: pipx install gcovr
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lcov
 
-      # Debug: assertions and scoped logging are enabled, and coverage forces -O0.
       - name: Configure
-        env:
-          CC: gcc-13
-          CXX: g++-13
         run: |
           cmake \
             -S . \
@@ -57,7 +56,7 @@ jobs:
             -DVIGIL_ENABLE_COVERAGE=ON \
             -DVIGIL_BUILD_TESTS=ON \
             -DVIGIL_BUILD_EXAMPLES=OFF \
-            -DVIGIL_INSTALL=OFF
+            -DVIGIL_BUILD_WARNINGS=OFF
 
       - name: Build
         run: cmake --build "${BUILD_DIR}" --parallel
@@ -67,45 +66,44 @@ jobs:
           ctest \
             --test-dir "${BUILD_DIR}" \
             -L unit \
+            --no-tests=error \
             --output-on-failure \
             --timeout 120
 
-      - name: Generate coverage report
-        # Only Vigil's own code is measured: vendored dependencies and tests are excluded.
+      - name: Capture coverage
         run: |
-          mkdir -p coverage
-          gcovr \
-            --root . \
-            --object-directory "${BUILD_DIR}" \
-            --gcov-executable gcov-13 \
-            --filter 'src/' \
-            --filter 'include/vigil/' \
-            --exclude 'src/detail/debugger\.cpp' \
-            --exclude-throw-branches \
-            --xml-pretty --output coverage/coverage.xml \
-            --html-details coverage/index.html \
-            --print-summary | tee coverage/summary.txt
+          lcov \
+            --capture \
+            --directory "${BUILD_DIR}" \
+            --output-file coverage.raw.info \
+            --ignore-errors mismatch,inconsistent
+
+          lcov \
+            --extract coverage.raw.info \
+              "${GITHUB_WORKSPACE}/src/*" \
+              "${GITHUB_WORKSPACE}/include/*" \
+            --output-file coverage.info
 
       - name: Publish summary
         run: |
+          covered="$(awk -F'[:,]' '/^DA:/ && $3 > 0 { n++ } END { print n + 0 }' coverage.info)"
+          if [ "${covered}" -eq 0 ]; then
+            echo "::error::Coverage report contains no executed lines."
+            exit 1
+          fi
+
           {
             echo "### Coverage"
             echo '```text'
-            cat coverage/summary.txt
+            lcov --summary coverage.info 2>&1
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-report
-          path: coverage/
-          if-no-files-found: error
-          retention-days: 14
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload to Codecov
+        if: github.event.pull_request.head.repo.fork != true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: coverage/coverage.xml
+          disable_search: true
+          files: coverage.info
           token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
+          fail_ci_if_error: true
