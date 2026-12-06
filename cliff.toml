@@ -21,7 +21,7 @@ body = """
 {%- if breaking_commits | length > 0 %}
   ### 💥 Breaking Changes
   {% for commit in breaking_commits %}
-      - {{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/DMsuDev/Vigil/commit/{{ commit.id }}))\
+      - {{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/DMsuDev/vigil/commit/{{ commit.id }}))\
     {% if commit.body %}
 
       {{ commit.body | trim | indent(prefix="  ", first=true) }}\
@@ -38,7 +38,7 @@ body = """
   {%- if non_breaking | length > 0 %}
   ### {{ group | striptags | trim | upper_first }}
   {% for commit in non_breaking %}
-      - {{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/DMsuDev/Vigil/commit/{{ commit.id }}))\
+      - {{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/DMsuDev/vigil/commit/{{ commit.id }}))\
     {% if commit.body %}
 
       {{ commit.body | trim | indent(prefix="  ", first=true) }}\
