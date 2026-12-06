@@ -10,8 +10,8 @@
     Structured Logging • Assertions • Crash Handling
   </p>
 
-[![License MIT](https://img.shields.io/github/license/DMsuDev/vigil?style=flat&logo=open-source-initiative&logoColor=white)](https://github.com/DMsuDev/vigil/blob/main/LICENSE)
-![Version](https://img.shields.io/github/v/release/DMsuDev/vigil?style=flat&label=Version&color=purple)
+![Version](https://img.shields.io/github/v/release/DMsuDev/vigil?style=flat&label=Version&color=blue)
+[![Codecov](https://codecov.io/gh/DMsuDev/vigil/graph/badge.svg?token=D5WLM6Z81R)](https://codecov.io/gh/DMsuDev/vigil)
 [![Linux Build](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml)
 [![Windows Build](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml)
 [![macOS Build](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml)

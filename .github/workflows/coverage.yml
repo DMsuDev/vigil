@@ -1,0 +1,111 @@
+name: "Coverage"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/coverage.yml"
+
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/coverage.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_DIR: build
+
+jobs:
+  coverage:
+    name: Coverage (Linux gcc-13)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install gcovr
+
+        run: pipx install gcovr
+
+      # Debug: assertions and scoped logging are enabled, and coverage forces -O0.
+      - name: Configure
+        env:
+          CC: gcc-13
+          CXX: g++-13
+        run: |
+          cmake \
+            -S . \
+            -B "${BUILD_DIR}" \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DVIGIL_ENABLE_COVERAGE=ON \
+            -DVIGIL_BUILD_TESTS=ON \
+            -DVIGIL_BUILD_EXAMPLES=OFF \
+            -DVIGIL_INSTALL=OFF
+
+      - name: Build
+        run: cmake --build "${BUILD_DIR}" --parallel
+
+      - name: Run unit tests
+        run: |
+          ctest \
+            --test-dir "${BUILD_DIR}" \
+            -L unit \
+            --output-on-failure \
+            --timeout 120
+
+      - name: Generate coverage report
+        # Only Vigil's own code is measured: vendored dependencies and tests are excluded.
+        run: |
+          mkdir -p coverage
+          gcovr \
+            --root . \
+            --object-directory "${BUILD_DIR}" \
+            --gcov-executable gcov-13 \
+            --filter 'src/' \
+            --filter 'include/vigil/' \
+            --exclude 'src/detail/debugger\.cpp' \
+            --exclude-throw-branches \
+            --xml-pretty --output coverage/coverage.xml \
+            --html-details coverage/index.html \
+            --print-summary | tee coverage/summary.txt
+
+      - name: Publish summary
+        run: |
+          {
+            echo "### Coverage"
+            echo '```text'
+            cat coverage/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
