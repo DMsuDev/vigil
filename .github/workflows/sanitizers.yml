@@ -1,0 +1,90 @@
+name: "Sanitizers"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/sanitizers.yml"
+
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/sanitizers.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanitizers-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_DIR: build
+
+jobs:
+  sanitizers:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "ASan + UBSan (Linux Clang)"
+            cc: clang
+            cxx: clang++
+            flags: "-DVIGIL_ENABLE_ASAN=ON -DVIGIL_ENABLE_TSAN=OFF"
+            env:
+              ASAN_OPTIONS: "detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1"
+              UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+
+          - name: "TSan (Linux Clang)"
+            cc: clang
+            cxx: clang++
+            flags: "-DVIGIL_ENABLE_ASAN=OFF -DVIGIL_ENABLE_TSAN=ON"
+            env:
+              TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake \
+            -S . \
+            -B "${BUILD_DIR}" \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            ${{ matrix.flags }} \
+            -DVIGIL_BUILD_TESTS=ON \
+            -DVIGIL_BUILD_EXAMPLES=OFF \
+            -DVIGIL_CRASH_TESTS=OFF \
+            -DVIGIL_BUILD_WARNINGS=OFF
+
+      - name: Build
+        run: cmake --build "${BUILD_DIR}" --parallel
+
+      - name: Run unit tests
+        env: ${{ matrix.env }}
+        run: |
+          ctest \
+            --test-dir "${BUILD_DIR}" \
+            -L unit \
+            --no-tests=error \
+            --output-on-failure \
+            --timeout 180
