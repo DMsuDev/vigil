@@ -8,6 +8,7 @@
 #include "trace/stack_trace.h"
 
 #include "vigil/detail/compiler_attributes.h"
+#include "vigil/detail/debugger.h"
 #include "vigil/detail/platform_detection.h"
 #include "vigil/logging/log_system.h"
 
@@ -17,8 +18,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <new>
 #include <string>
@@ -34,6 +37,7 @@
     #include <fcntl.h>
     #include <semaphore.h>
     #include <signal.h>
+    #include <sys/types.h>
     #include <unistd.h>
 #endif
 
@@ -50,6 +54,8 @@ namespace fs = std::filesystem;
 namespace Constants {
     constexpr unsigned MaxFrames       = 64;
     constexpr unsigned DeadlineSeconds = 3;
+    constexpr unsigned InternalFrames  = 2;   // CaptureFrames() + SignalCrash()
+    constexpr std::size_t ReasonBuffer = 512;
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
     constexpr DWORD ThreadNameException = 0x406D1388;
@@ -71,10 +77,18 @@ struct CrashState
     CrashCallback         callback;
     std::vector<fs::path> reportDirs;
 
+    // True if a debugger was attached at Install(). Checked once there because
+    // IsDebuggerAttached() is not safe to call on the crash path.
+    bool debuggerAtInstall{false};
+
     // Written by the crashing thread, read by the watchdog after it is woken.
     std::atomic<const char*> reason{"Unknown fatal error"};
     std::atomic<unsigned>    frameCount{0};
     void*                    frames[Constants::MaxFrames]{};
+
+#if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
+    pid_t ownerPid{0};                  // Process that owns the watchdog thread.
+#endif
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
     HANDLE wake{nullptr};
@@ -125,14 +139,29 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
 #endif
 }
 
-unsigned CaptureFrames() noexcept
+// Captures the raw stack into g_State.frames, dropping the innermost @p skip
+// frames (this function included). Returns the number of frames kept.
+VIGIL_NOINLINE unsigned CaptureFrames(unsigned skip) noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    return CaptureStackBackTrace(0, Constants::MaxFrames, g_State.frames, nullptr);
+    return CaptureStackBackTrace(skip, Constants::MaxFrames, g_State.frames, nullptr);
 #elif defined(VIGIL_PLATFORM_WEB)
+    (void)skip;
     return 0;
 #else
-    return static_cast<unsigned>(backtrace(g_State.frames, static_cast<int>(Constants::MaxFrames)));
+    const int captured = backtrace(g_State.frames, static_cast<int>(Constants::MaxFrames));
+    if (captured <= 0)
+        return 0;
+
+    unsigned count = static_cast<unsigned>(captured);
+
+    // If everything would be skipped, keep the full stack rather than nothing.
+    if (skip >= count)
+        return count;
+
+    count -= skip;
+    std::memmove(g_State.frames, g_State.frames + skip, count * sizeof(void*));
+    return count;
 #endif
 }
 
@@ -340,17 +369,33 @@ std::string WriteReport(const char* reason, const std::string& trace)
 
 // Entry point for every fatal path. Async-signal-safe: no allocation, no locks.
 // Hands the crash to the watchdog thread on native platforms, or reports directly on Web.
-[[noreturn]] void SignalCrash(const char* reason, bool captureFrames = true) noexcept
+//
+// @param reason         Must stay valid until the process ends (the caller parks here).
+// @param handlerFrames  Frames added by the caller's own handler(s) that should be
+//                       hidden from the trace (the handler itself, signal trampoline...).
+// @param captureFrames  False on stack overflow, where there is no room to walk the stack.
+[[noreturn]] VIGIL_NOINLINE void SignalCrash(
+    const char* reason,
+    unsigned    handlerFrames = 0,
+    bool        captureFrames = true) noexcept
 {
     // Only the first crash is reported; the deadline timer covers a crash
     // inside the watchdog itself.
     if (g_State.claimed.exchange(true, std::memory_order_acq_rel))
         Park();
 
+#if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
+    // fork() does not copy threads: a child that crashes has no watchdog and
+    // would park forever, so end it right away.
+    if (getpid() != g_State.ownerPid)
+        HardExit();
+#endif
+
     g_State.reason.store(reason, std::memory_order_relaxed);
 
-    // Skipped on stack overflow, where there is no room to walk the stack.
-    const unsigned count = captureFrames ? CaptureFrames() : 0;
+    const unsigned count = captureFrames
+        ? CaptureFrames(Constants::InternalFrames + handlerFrames)
+        : 0;
     g_State.frameCount.store(count, std::memory_order_release);
 
 #if defined(VIGIL_PLATFORM_WEB)
@@ -366,7 +411,11 @@ std::string WriteReport(const char* reason, const std::string& trace)
 [[noreturn]] void WatchdogMain() noexcept
 {
     WaitForCrash();
-    ArmDeadline();
+
+    // The deadline guards against hangs; a developer with a debugger needs time to inspect.
+    if (!g_State.debuggerAtInstall)
+        ArmDeadline();
+
     Report();
 }
 
@@ -401,28 +450,43 @@ void StartWatchdog()
 // std::terminate handler  (all platforms)
 // =============================================================================
 
+// Appends @p text to the NUL-terminated buffer without allocating.
+void AppendReason(char* buffer, std::size_t capacity, const char* text) noexcept
+{
+    const std::size_t used = std::strlen(buffer);
+    if (used + 1 >= capacity)
+        return;
+
+    std::snprintf(buffer + used, capacity - used, "%s", text);
+}
+
 [[noreturn]] void OnTerminate()
 {
-    std::string reason = "std::terminate() called";
+    // No heap here: std::terminate may be running because memory is exhausted.
+    // The buffer is thread-local and this thread parks forever, so the pointer
+    // handed to the watchdog stays valid.
+    thread_local char reason[Constants::ReasonBuffer];
+    std::snprintf(reason, sizeof(reason), "std::terminate() called");
 
     if (const std::exception_ptr ep = std::current_exception())
     {
         try { std::rethrow_exception(ep); }
         catch (const std::exception& e) {
-            reason += "\nUnhandled exception: ";
-            reason += e.what();
+            AppendReason(reason, sizeof(reason), "\nUnhandled exception: ");
+            AppendReason(reason, sizeof(reason), e.what());
         }
         catch (...) {
-            reason += "\nUnhandled non-standard exception.";
+            AppendReason(reason, sizeof(reason), "\nUnhandled non-standard exception.");
         }
     }
     else
     {
-        reason += " (no active exception — possible noexcept violation, "
-                  "pure virtual call, or explicit std::terminate()).";
+        AppendReason(reason, sizeof(reason),
+                     " (no active exception - possible noexcept violation, "
+                     "pure virtual call, or explicit std::terminate()).");
     }
 
-    SignalCrash(reason.c_str());
+    SignalCrash(reason, /*handlerFrames=*/1);
 }
 
 // =============================================================================
@@ -433,17 +497,17 @@ void StartWatchdog()
 
 [[noreturn]] void OnPureCall()
 {
-    SignalCrash("Pure virtual function call");
+    SignalCrash("Pure virtual function call", 1);
 }
 
 [[noreturn]] void OnNewFailure()
 {
-    SignalCrash("std::bad_alloc / operator new failure");
+    SignalCrash("std::bad_alloc / operator new failure", 1);
 }
 
 [[noreturn]] void OnAbort(int)
 {
-    SignalCrash("SIGABRT (abort)");
+    SignalCrash("SIGABRT (abort)", 1);
 }
 
 [[noreturn]] void OnInvalidParameter(
@@ -463,12 +527,14 @@ void StartWatchdog()
         return s;
     };
 
-    std::string reason = "CRT invalid parameter";
+    // Thread-local: this thread parks forever, so the pointer outlives the call.
+    thread_local std::string reason;
+    reason = "CRT invalid parameter";
     if (function)   { reason += "\nFunction: ";   reason += narrow(function);   }
     if (expression) { reason += "\nExpression: "; reason += narrow(expression); }
     if (file)       { reason += "\nFile: ";       reason += narrow(file) + ':' + std::to_string(line); }
 
-    SignalCrash(reason.c_str());
+    SignalCrash(reason.c_str(), 1);
 }
 
 const char* DescribeException(DWORD code) noexcept
@@ -502,9 +568,9 @@ LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
     // Returning EXCEPTION_EXECUTE_HANDLER here would let the OS kill the process
     // before the watchdog finishes, so every path parks the thread instead.
     if (code == EXCEPTION_STACK_OVERFLOW)
-        SignalCrash("Stack overflow (EXCEPTION_STACK_OVERFLOW)", /*captureFrames=*/false);
+        SignalCrash("Stack overflow (EXCEPTION_STACK_OVERFLOW)", 1, /*captureFrames=*/false);
 
-    SignalCrash(DescribeException(code));
+    SignalCrash(DescribeException(code), 1);
 }
 
 void InstallPlatformHandlers()
@@ -546,9 +612,10 @@ const char* DescribeSignal(int signum) noexcept
 }
 
 // Warning: Only async-signal-safe calls permitted here.
+// Hidden from the trace: OnFatalSignal itself and the kernel's signal trampoline.
 [[noreturn]] void OnFatalSignal(int signum)
 {
-    SignalCrash(DescribeSignal(signum));
+    SignalCrash(DescribeSignal(signum), /*handlerFrames=*/2);
 }
 
 void InstallPlatformHandlers()
@@ -607,8 +674,13 @@ void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirecto
     if (g_State.installed.exchange(true, std::memory_order_acq_rel))
         return;
 
-    g_State.callback   = std::move(callback);
-    g_State.reportDirs = ResolveReportDirs(reportDirectory);
+    g_State.callback          = std::move(callback);
+    g_State.reportDirs        = ResolveReportDirs(reportDirectory);
+    g_State.debuggerAtInstall = detail::IsDebuggerAttached();
+
+#if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
+    g_State.ownerPid = getpid();
+#endif
 
 #if !defined(VIGIL_PLATFORM_WEB)
     // The watchdog and the alt stack must exist before any handler is armed.

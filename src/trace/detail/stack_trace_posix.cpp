@@ -8,6 +8,9 @@
 #include <backtrace.h>    // libbacktrace
 #include <cxxabi.h>       // abi::__cxa_demangle
 #include <execinfo.h>     // backtrace()
+#include <algorithm>
+#include <cstdint>
+#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -141,8 +144,12 @@ void ResolveOne(
 {
     const std::size_t before = output.size();
 
+    // Return addresses point past the call; step back one byte so the lookup lands
+    // on the call site, not on the next line or function (e.g. after a noreturn call).
+    const uintptr_t lookupPc = pc > 0 ? pc - 1 : pc;
+
     ResolutionContext ctx{&output, static_cast<std::uintptr_t>(pc)};
-    backtrace_pcinfo(state, pc, FullCallback, ErrorCallback, &ctx);
+    backtrace_pcinfo(state, lookupPc, FullCallback, ErrorCallback, &ctx);
 
     // libbacktrace reports inlined call sites first and the physical
     // (outermost) frame last for a given PC. Mark every frame inlined
