@@ -99,7 +99,7 @@ set_target_properties(vigil_tests PROPERTIES
 # ------------------------------------------------------------------------------
 gtest_discover_tests(vigil_tests
   PROPERTIES
-    LABELS "vigil;unit"
+    LABELS "vigil\\;unit"
   DISCOVERY_TIMEOUT 30
   DISCOVERY_MODE PRE_TEST
 )
