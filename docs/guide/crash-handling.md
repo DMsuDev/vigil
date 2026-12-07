@@ -1,6 +1,10 @@
 # Crash Handling
 
-`CrashHandler` intercepts fatal OS signals and unhandled exceptions, capturing a symbolized stack trace and saving a crash report to disk before the process exits. It works both alongside `LogSystem` and completely standalone.
+When your program crashes, you usually want to know _why_. `CrashHandler` catches fatal signals and unhandled exceptions, grabs a symbolized stack trace, saves a crash report to disk, and only then lets the process die. It works together with `LogSystem` or completely on its own.
+
+## Quick Start
+
+Include `<vigil/vigil.h>` (or `<vigil/crash_guard.h>`) and call `Install()` once at the start of `main()`, before you create any threads:
 
 ```cpp
 #include <vigil/vigil.h>
@@ -8,12 +12,13 @@
 
 int main()
 {
-    // Optional: crashes are also logged at Critical level when LogSystem is active
+    // Optional: if LogSystem is active, crashes are also logged at Critical level
     vigil::LogSystemConfig config;
     config.Main.Name = "App";
     config.LogDir    = "logs";
     vigil::LogSystem::Init(config);
 
+    // Arm the crash handler
     vigil::CrashHandler::Install(
         [](const vigil::CrashInfo& info)
         {
@@ -27,32 +32,74 @@ int main()
 }
 ```
 
-## Setup and Threading
+> [!TIP]
+> Both arguments are optional. `vigil::CrashHandler::Install();` is valid and saves reports to the OS temporary directory.
 
-Call `CrashHandler::Install(callback, reportDirectory)` once from the main thread before spawning worker threads (repeated calls are ignored; both arguments are optional).
+## API Reference
 
-- **Secondary threads:** Call `CrashHandler::InstallThreadAltStack()` at the entry point of every thread you create so it has an alternate stack available to survive and report a stack overflow.
-- **Status check:** Use `CrashHandler::IsInstalled()` to verify whether crash handling is active.
+`CrashHandler` is a static class: you never create an instance, you just call its functions.
 
-The callback type is `vigil::CrashCallback` (`std::function<void(const CrashInfo&)>`). Inside it, `CrashInfo` exposes `reason`, `stackTrace`, and `reportPath` (the latter two may be `nullptr` if unavailable). All strings in `CrashInfo` are valid only for the duration of the callback.
+| Function                             | What it does                                                                                                                                                          |
+| :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Install(callback, reportDirectory)` | Arms all crash hooks and prepares the main thread. **Call it once, from the main thread, before creating worker threads.** Calling it again does nothing.             |
+| `InstallThreadAltStack()`            | Lets the **calling** thread report a stack overflow (reserves 64 KiB). Call it at the start of every worker thread. Does nothing before `Install()` or on Emscripten. |
+| `IsInstalled()`                      | Returns `true` if `Install()` has already been called.                                                                                                                |
 
-## What Is Intercepted
+### `Install()` Parameters
 
-- **Linux & macOS:** `SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGBUS`, and anything reaching `std::terminate` (uncaught exceptions, `noexcept` violations, pure virtual calls, `std::bad_alloc`).
-- **Windows:** Unhandled structured exceptions (access violations, illegal instructions, divide by zero, arithmetic overflow, stack overflow), `std::terminate`, pure virtual calls, `operator new` failures, `abort()`, and CRT invalid-parameter errors.
+```cpp
+static void Install(CrashCallback callback = nullptr,
+                    const std::filesystem::path& reportDirectory = {});
+```
+
+- **`callback`** (`std::function<void(const CrashInfo&)>`): your own code, run **once** after the report is written and logged, just before the process ends. Exceptions thrown inside it are ignored.
+- **`reportDirectory`** (`std::filesystem::path`): where reports go. It is turned into an absolute path during `Install()` (so a later `chdir()` can't move it) and created when needed. If it is empty or not writable, Vigil uses the OS temp directory instead (`/tmp` on Emscripten).
+
+> [!CAUTION]
+> Keep your `callback` short and simple. It runs inside a process that is already corrupted, so don't assume the heap, mutexes, or allocators still work.
+
+### `CrashInfo`
+
+This is what your callback receives. **The strings are only valid while the callback runs**, so copy them if you need to keep them.
+
+| Field        | Type          | Description                                                                                        |
+| :----------- | :------------ | :------------------------------------------------------------------------------------------------- |
+| `reason`     | `const char*` | Short description of what went wrong (never `nullptr`).                                            |
+| `stackTrace` | `const char*` | Symbolized stack trace, or `nullptr` if there isn't one (stack overflow, Emscripten, or disabled). |
+| `reportPath` | `const char*` | Path of the saved report, or `nullptr` if it couldn't be written.                                  |
+
+## Threads and Stack Overflows
+
+`Install()` already protects the main thread, but every thread owns its alternate stack. To catch a stack overflow on a worker thread, opt in as the very first thing it does:
+
+```cpp
+vigil::CrashHandler::Install(nullptr, "logs/crashes");
+
+std::thread worker([]
+{
+    vigil::CrashHandler::InstallThreadAltStack(); // first line of the thread
+    // ... thread work ...
+});
+```
+
+Without it, a stack overflow on that thread can't run the handler, and the process dies without a report.
 
 > [!NOTE]
-> On Windows, stack overflows are reported without a stack trace because there is no stack space left to walk.
+> On **Windows**, stack overflows are reported but without a stack trace, because there is no stack left to walk.
 
-## What Happens During a Crash
+## Platform Support
 
-When a fatal fault occurs, the faulting thread records the minimum it needs (the reason and raw stack addresses when available), wakes an isolated watchdog thread, and parks. Symbol resolution and I/O happen on the watchdog, protected by a 3-second safety timeout that forces termination if the heap or a lock is corrupted. On POSIX, raw frame capture uses `backtrace()`, which is primed at install time but is not formally async-signal-safe.
+| Platform             | What gets caught                                                                                                                                                                                               | Good to know                                                                                                                                                                                                                                                                                                                                    |
+| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Linux & macOS**    | `SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGBUS`, and `std::terminate` (uncaught exceptions, `noexcept` violations, pure virtual calls, `std::bad_alloc`).                                                   | A crash in a `fork()`ed child that hasn't called `exec` ends immediately with no report (the watchdog thread doesn't exist in the child).                                                                                                                                                                                                       |
+| **Windows**          | Unhandled SEH exceptions (access violation, divide by zero, stack/arithmetic overflow, illegal instruction), `std::terminate`, `abort()`, pure virtual calls, `operator new` failures, CRT invalid parameters. | Stack overflows have no stack trace.                                                                                                                                                                                                                                                                                                            |
+| **Emscripten (Web)** | `std::terminate` only.                                                                                                                                                                                         | • No OS signals; WebAssembly traps are handled by the browser/Node, not by Vigil.<br>• `stackTrace` is always `nullptr` (`VIGIL_ENABLE_STACK_TRACE` is forced `OFF`).<br>• Reports are written to MEMFS (`/tmp` fallback) with PID `0` and are lost on page unload, so use the callback or logs to get them out.<br>• Ends with `std::abort()`. |
 
-The watchdog symbolizes the [Stack Trace](stack-traces.md), writes the report file, logs the crash at `Critical` level and flushes (or prints to `stderr`), invokes your callback, breaks into any attached debugger, and terminates the process with exit code `1` (no core dump is produced). The report file is written before logging because the faulting thread may have crashed while holding a logging lock. Only the **first** crashing thread is reported; concurrent faults on other threads are parked.
+## Crash Reports and How They Work
 
-## Crash Report File
+### Report Format
 
-Reports are written to `reportDirectory` (resolved to an absolute path during `Install()`), falling back to the OS temporary directory if that path is not writable. Each file is named `crash_<YYYYMMDD>_<HHMMSS>_<pid>.txt` (UTC):
+Reports are named `crash_<YYYYMMDD>_<HHMMSS>_<pid>.txt` (UTC):
 
 ```text
 Vigil crash report
@@ -67,8 +114,14 @@ Stack trace (3 frames):
 ...
 ```
 
-See [`examples/diagnostics/crash_guard_example.cpp`](../../examples/diagnostics/crash_guard_example.cpp) for a runnable example, or [Architecture](../architecture.md#crash-pipeline) for internal design details.
+### What Happens During a Crash
+
+1. **Hand-off:** The first crashing thread saves the bare minimum (the reason and raw stack addresses), wakes a separate **watchdog thread**, and parks. Crashes on other threads at the same time are parked too, so only the first one is reported. _Emscripten has no watchdog; everything runs on the crashing thread._
+2. **Report:** The watchdog symbolizes the [Stack Trace](stack-traces.md), writes the report file **first** (the crashing thread may have died holding a logging lock), then logs at `Critical` level and runs your `callback`.
+3. **Exit:** A **3-second timeout** kills the process if the heap or a lock is so corrupted that reporting hangs. If a debugger is attached, the timeout is skipped and Vigil breaks into the debugger so you can look around. Otherwise the process exits with code `1` (no core dump).
 
 ---
+
+See [`examples/diagnostics/crash_guard_example.cpp`](../../examples/diagnostics/crash_guard_example.cpp) for a runnable example, or [Architecture](../architecture.md#crash-pipeline) for the internals.
 
 Previous: [Stack Traces](stack-traces.md) | [Back to Guide](README.md) | Next: [Utilities](utilities.md)

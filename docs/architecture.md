@@ -142,10 +142,11 @@ sequenceDiagram
 
     Note over T: Signal or terminate handler
     T->>T: Claim first crash (atomic exchange)
+    T->>T: Exit immediately if forked child (POSIX)
     T->>T: Store reason and capture raw frames when available
     T->>W: Signal watchdog (semaphore or event)
     T->>T: Park indefinitely
-    W->>D: Arm reporting deadline
+    W->>D: Arm reporting deadline (skipped if debugger attached)
     W->>W: Symbolize stack trace
     W->>W: Write crash report file
     W->>W: Log Critical and flush (or stderr)
@@ -158,7 +159,8 @@ sequenceDiagram
 
 - **Faulting thread:** Claims the first crash, records the reason and raw stack addresses when available, signals the watchdog, and then parks.
 - **Watchdog thread:** Symbolizes the captured stack, writes the crash report file, attempts to log the crash, invokes the user callback, and terminates the process.
-- **Deadline:** A watchdog deadline triggers forced process termination if the reporting pipeline does not finish within the configured time.
+- **Deadline:** A watchdog deadline triggers forced process termination if the reporting pipeline does not finish within the configured time. It is not armed while a debugger is attached, so the process can be inspected at the final debugger break.
+- **Forked children (POSIX):** `Install()` records the owning process ID. A crash in a different process (a `fork()` child, which has no watchdog thread) terminates immediately without a report, since nothing would ever wake the watchdog or enforce the deadline.
 
 The crash report file is written before logging because the faulting thread may have crashed while holding a LogSystem or sink lock. This allows Vigil to preserve the report without depending on its logging infrastructure.
 
@@ -168,7 +170,8 @@ User callbacks run after the report and logging attempts because they are arbitr
 
 - **POSIX:** Uses `sigaction` with alternate signal stacks for fatal signals. Each application thread must call `InstallThreadAltStack()` to install its alternate signal stack.
 - **Windows:** Uses an unhandled exception filter and additional handlers for runtime failures. `InstallThreadAltStack()` configures the stack guarantee for the calling thread, so each application thread that needs this protection must call it. Stack overflow skips frame capture.
-- **Termination:** `std::terminate` is intercepted through `OnTerminate()` on both platforms to extract the active exception message when available.
+- **Emscripten:** There is no watchdog, deadline, or alternate stack. Only `std::terminate` is hooked, no frames are captured, and the report is produced synchronously on the faulting thread before `std::abort()`. Reports go to `/tmp` in the virtual file system as a fallback.
+- **Termination:** `std::terminate` is intercepted through `OnTerminate()` on all platforms to extract the active exception message when available. The message is formatted into a fixed `thread_local` buffer, so this path never allocates (it may run with the heap exhausted).
 
 ### Safety constraints
 
@@ -239,6 +242,8 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 - **`g_State` is leaked on purpose** so a crash during static destruction still finds it alive.
 - **The report order is deliberate**: write the report file, attempt logging, then invoke the user callback. The deadline triggers forced process termination if the reporting pipeline does not finish.
 - **Only the first crash is reported.** Later crashing threads park, and the deadline covers a crash inside the watchdog itself.
+- **The deadline is skipped under a debugger**, since it exists to catch hangs and would otherwise kill the process a few seconds after the crash.
+- **Return addresses are resolved at `pc - 1`** on POSIX so a frame after a `noreturn` call maps to the call site rather than the next function or line.
 
 ### Assertions
 
