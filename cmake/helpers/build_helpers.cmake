@@ -349,6 +349,7 @@ function(vigil_enable_coverage target)
 
   if(EMSCRIPTEN)
     message(WARNING "vigil_enable_coverage: code coverage is not supported on Emscripten.")
+    return()
   endif()
 
   if(NOT TARGET "${target}")
@@ -360,6 +361,7 @@ function(vigil_enable_coverage target)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options("${target}" ${_scope}
       --coverage
+      -fprofile-update=atomic
       -O0
     )
     target_link_options("${target}" ${_scope} --coverage)

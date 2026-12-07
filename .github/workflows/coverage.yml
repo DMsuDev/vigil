@@ -76,13 +76,15 @@ jobs:
             --capture \
             --directory "${BUILD_DIR}" \
             --output-file coverage.raw.info \
-            --ignore-errors mismatch,inconsistent
+            --rc geninfo_unexecuted_blocks=1 \
+            --ignore-errors mismatch,inconsistent,negative,gcov
 
           lcov \
             --extract coverage.raw.info \
               "${GITHUB_WORKSPACE}/src/*" \
               "${GITHUB_WORKSPACE}/include/*" \
-            --output-file coverage.info
+            --output-file coverage.info \
+            --ignore-errors unused,negative
 
       - name: Publish summary
         run: |
