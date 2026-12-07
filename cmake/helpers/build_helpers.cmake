@@ -301,7 +301,7 @@ function(vigil_strip_dead_code target)
     message(FATAL_ERROR "vigil_strip_dead_code: target '${target}' does not exist.")
   endif()
 
-  if(VIGIL_ENABLE_COVERAGE)
+  if(VIGIL_ENABLE_COVERAGE OR VIGIL_ENABLE_ASAN OR VIGIL_ENABLE_TSAN)
     return()
   endif()
 
@@ -378,6 +378,79 @@ function(vigil_enable_coverage target)
     message(FATAL_ERROR
       "vigil_enable_coverage: compiler '${CMAKE_CXX_COMPILER_ID}' "
       "does not support code coverage instrumentation."
+    )
+  endif()
+endfunction()
+
+# ------------------------------------------------------------------------------
+# vigil_enable_sanitizers(target)
+#
+# Enables runtime sanitizer instrumentation (ASan+UBSan or TSan) for a target
+# when VIGIL_ENABLE_ASAN or VIGIL_ENABLE_TSAN is enabled.
+#
+# Supported compilers:
+#   - GCC / Clang / AppleClang (ASan + UBSan, TSan)
+#   - MSVC (ASan only)
+# ------------------------------------------------------------------------------
+function(vigil_enable_sanitizers target)
+  if(NOT VIGIL_ENABLE_ASAN AND NOT VIGIL_ENABLE_TSAN)
+    return()
+  endif()
+
+  if(NOT PROJECT_IS_TOP_LEVEL)
+    message(WARNING
+      "vigil_enable_sanitizers: sanitizers are only supported when Vigil is built as the top-level project.")
+    return()
+  endif()
+
+  if(EMSCRIPTEN)
+    message(WARNING "vigil_enable_sanitizers: sanitizers are not supported on Emscripten.")
+    return()
+  endif()
+
+  if(VIGIL_ENABLE_COVERAGE)
+    message(FATAL_ERROR "vigil_enable_sanitizers: sanitizers cannot be combined with VIGIL_ENABLE_COVERAGE.")
+  endif()
+
+  if(VIGIL_ENABLE_ASAN AND VIGIL_ENABLE_TSAN)
+    message(FATAL_ERROR "vigil_enable_sanitizers: VIGIL_ENABLE_ASAN and VIGIL_ENABLE_TSAN cannot be enabled simultaneously.")
+  endif()
+
+  if(NOT TARGET "${target}")
+    message(FATAL_ERROR "vigil_enable_sanitizers: target '${target}' does not exist.")
+  endif()
+
+  _vigil_target_scope("${target}" _scope)
+
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    set(_compile_flags -fno-omit-frame-pointer -g)
+    set(_link_flags)
+
+    if(VIGIL_ENABLE_ASAN)
+      list(APPEND _compile_flags -fsanitize=address,undefined -fno-sanitize-recover=all)
+      list(APPEND _link_flags    -fsanitize=address,undefined)
+    elseif(VIGIL_ENABLE_TSAN)
+      list(APPEND _compile_flags -fsanitize=thread)
+      list(APPEND _link_flags    -fsanitize=thread)
+    endif()
+
+    target_compile_options("${target}" ${_scope} ${_compile_flags})
+    target_link_options("${target}" ${_scope} ${_link_flags})
+
+  elseif(MSVC)
+    if(VIGIL_ENABLE_TSAN)
+      message(FATAL_ERROR "vigil_enable_sanitizers: ThreadSanitizer is not supported on MSVC.")
+    endif()
+
+    if(VIGIL_ENABLE_ASAN)
+      target_compile_options("${target}" ${_scope} /fsanitize=address /Zi)
+      target_link_options("${target}" ${_scope} /INCREMENTAL:NO)
+    endif()
+
+  else()
+    message(FATAL_ERROR
+      "vigil_enable_sanitizers: compiler '${CMAKE_CXX_COMPILER_ID}' "
+      "does not support sanitizer instrumentation."
     )
   endif()
 endfunction()

@@ -78,6 +78,8 @@ option(VIGIL_BUILD_WARNINGS        "Enable strict compiler warning suites."     
 option(VIGIL_WARNINGS_AS_ERRORS    "Treat compiler warnings as hard errors."                           OFF)
 option(VIGIL_ENABLE_COVERAGE       "Enable code coverage instrumentation."                             OFF)
 option(VIGIL_ENABLE_CLANG_TIDY     "Run clang-tidy during C++ compilation."                            OFF)
+option(VIGIL_ENABLE_ASAN           "Enable AddressSanitizer and UndefinedBehaviorSanitizer."           OFF)
+option(VIGIL_ENABLE_TSAN           "Enable ThreadSanitizer."                                           OFF)
 
 # ------------------------------------------------------------------------------
 #  Option Validation & Derived Settings

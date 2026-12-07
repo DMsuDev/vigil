@@ -77,6 +77,7 @@ target_include_directories(vigil_tests
 vigil_configure_compiler(vigil_tests)
 vigil_configure_warnings(vigil_tests)
 vigil_enable_coverage(vigil_tests)
+vigil_enable_sanitizers(vigil_tests)
 vigil_strip_dead_code(vigil_tests)
 
 if(EMSCRIPTEN)
