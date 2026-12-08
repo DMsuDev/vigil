@@ -187,20 +187,30 @@ namespace vigil::detail {
 #else // !VIGIL_ENABLE_ASSERTS
 
 // ============================================================================
-// Disabled build: no-ops
+// Disabled build: unevaluated no-ops
 // ============================================================================
 
-/// No-op when assertions are disabled. @p check is NOT evaluated.
-#define VIGIL_ASSERT_MSG(check, ...) ((void)0)
+/// @cond INTERNAL
+
+// Consumes arguments in an unevaluated sizeof context: zero runtime overhead
+// or side effects, while preventing unused-variable warnings in Release builds.
+#define VIGIL_INTERNAL_ASSERT_UNUSED(...) \
+    ((void)sizeof(decltype((void)0, __VA_ARGS__, 0)))
+
+/// @endcond
+
+/// No-op when assertions are disabled. @p check and format arguments are NOT evaluated.
+#define VIGIL_ASSERT_MSG(check, ...) VIGIL_INTERNAL_ASSERT_UNUSED((check), __VA_ARGS__)
 
 /// No-op when assertions are disabled. @p check is NOT evaluated.
-#define VIGIL_ASSERT(check)          ((void)0)
+#define VIGIL_ASSERT(check) VIGIL_INTERNAL_ASSERT_UNUSED((check))
+
+/// Evaluates @p check for side effects; format arguments are unevaluated and breaking is omitted.
+#define VIGIL_VERIFY_MSG(check, ...) \
+    ((void)(check), VIGIL_INTERNAL_ASSERT_UNUSED(__VA_ARGS__))
 
 /// Evaluates @p check for side effects; logging and breaking are omitted.
-#define VIGIL_VERIFY_MSG(check, ...) ((void)(check))
-
-/// Evaluates @p check for side effects; logging and breaking are omitted.
-#define VIGIL_VERIFY(check)          ((void)(check))
+#define VIGIL_VERIFY(check) ((void)(check))
 
 #endif // VIGIL_ENABLE_ASSERTS
 

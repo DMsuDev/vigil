@@ -14,6 +14,7 @@
 
 namespace vigil::detail {
 
+// NOLINTNEXTLINE(misc-use-internal-linkage)
 [[noreturn]] VIGIL_API void ReportAssertFailure(
     std::string_view exprText,
     const ::vigil::SourceLocation& loc,
