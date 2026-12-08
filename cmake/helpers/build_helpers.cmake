@@ -261,8 +261,11 @@ endfunction()
 # ------------------------------------------------------------------------------
 # vigil_disable_third_party_warnings(target)
 #
-# Silences all warnings for a third-party target so it is compiled
-# independently from Vigil's warning policy. Pass the real target name
+# Silences diagnostics from a third-party target without overriding its own
+# compiler flags. Marks its headers as SYSTEM and disables Vigil's
+# warning-as-error and Clang-Tidy policies for it.
+#
+# Safe to call on INTERFACE and IMPORTED targets. Pass a real target name
 # (e.g. "fmt"), not an alias such as "fmt::fmt".
 # ------------------------------------------------------------------------------
 
@@ -271,17 +274,26 @@ function(vigil_disable_third_party_warnings target)
     message(FATAL_ERROR "vigil_disable_third_party_warnings: target '${target}' does not exist.")
   endif()
 
-  # Imported targets are prebuilt; there is nothing to compile.
   get_target_property(_imported "${target}" IMPORTED)
-  if(_imported)
+  get_target_property(_type "${target}" TYPE)
+
+  # Ensure third-party headers are treated as system headers so compiler
+  # warnings and clang-tidy ignore diagnostics originating inside them.
+  get_target_property(_inc_dirs "${target}" INTERFACE_INCLUDE_DIRECTORIES)
+  if(_inc_dirs)
+    set_target_properties("${target}" PROPERTIES
+      INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_inc_dirs}"
+    )
+  endif()
+
+  # Imported and INTERFACE targets do not compile source files directly.
+  if(_imported OR _type STREQUAL "INTERFACE_LIBRARY")
     return()
   endif()
 
-  set_target_properties("${target}" PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
-
-  target_compile_options("${target}" PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>
-    $<$<CXX_COMPILER_ID:MSVC>:/W0>
+  set_target_properties("${target}" PROPERTIES
+    COMPILE_WARNING_AS_ERROR OFF
+    CXX_CLANG_TIDY ""
   )
 endfunction()
 

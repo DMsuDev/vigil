@@ -38,6 +38,9 @@ if(NOT TARGET GTest::gtest)
   FetchContent_MakeAvailable(googletest)
 endif()
 
+vigil_disable_third_party_warnings(gtest)
+vigil_disable_third_party_warnings(gtest_main)
+
 # Load the native GoogleTest discovery modules
 include(GoogleTest)
 
