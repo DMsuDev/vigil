@@ -489,47 +489,51 @@ function(vigil_enable_coverage target)
       "does not support code coverage instrumentation."
     )
   endif()
+
+  if(NOT _VIGIL_COVERAGE_LOGGED)
+    set(_VIGIL_COVERAGE_LOGGED TRUE CACHE INTERNAL "")
+    message(STATUS "Vigil: Code coverage instrumentation enabled (${CMAKE_CXX_COMPILER_ID})")
+  endif()
 endfunction()
 
 # ------------------------------------------------------------------------------
-# vigil_enable_sanitizers(target)
+# vigil_configure_sanitizers()
 #
-# Enables runtime sanitizer instrumentation (ASan+UBSan or TSan) for a target
-# when VIGIL_ENABLE_ASAN or VIGIL_ENABLE_TSAN is enabled.
+# Enables runtime sanitizer instrumentation (ASan+UBSan or TSan) globally across
+# the build tree (including vendored dependencies and tests) when
+# VIGIL_ENABLE_ASAN or VIGIL_ENABLE_TSAN is enabled.
+#
+# Must be called in the root CMakeLists.txt before adding subdirectories so
+# static dependencies (fmt, spdlog, gtest) share the same ABI annotations.
 #
 # Supported compilers:
 #   - GCC / Clang / AppleClang (ASan + UBSan, TSan)
 #   - MSVC (ASan only)
 # ------------------------------------------------------------------------------
-function(vigil_enable_sanitizers target)
+
+function(vigil_configure_sanitizers)
   if(NOT VIGIL_ENABLE_ASAN AND NOT VIGIL_ENABLE_TSAN)
     return()
   endif()
 
   if(NOT PROJECT_IS_TOP_LEVEL)
     message(WARNING
-      "vigil_enable_sanitizers: sanitizers are only supported when Vigil is built as the top-level project.")
+      "vigil_configure_sanitizers: sanitizers are only supported when Vigil is built as the top-level project.")
     return()
   endif()
 
   if(EMSCRIPTEN)
-    message(WARNING "vigil_enable_sanitizers: sanitizers are not supported on Emscripten.")
+    message(WARNING "vigil_configure_sanitizers: sanitizers are not supported on Emscripten.")
     return()
   endif()
 
   if(VIGIL_ENABLE_COVERAGE)
-    message(FATAL_ERROR "vigil_enable_sanitizers: sanitizers cannot be combined with VIGIL_ENABLE_COVERAGE.")
+    message(FATAL_ERROR "vigil_configure_sanitizers: sanitizers cannot be combined with VIGIL_ENABLE_COVERAGE.")
   endif()
 
   if(VIGIL_ENABLE_ASAN AND VIGIL_ENABLE_TSAN)
-    message(FATAL_ERROR "vigil_enable_sanitizers: VIGIL_ENABLE_ASAN and VIGIL_ENABLE_TSAN cannot be enabled simultaneously.")
+    message(FATAL_ERROR "vigil_configure_sanitizers: VIGIL_ENABLE_ASAN and VIGIL_ENABLE_TSAN cannot be enabled simultaneously.")
   endif()
-
-  if(NOT TARGET "${target}")
-    message(FATAL_ERROR "vigil_enable_sanitizers: target '${target}' does not exist.")
-  endif()
-
-  _vigil_target_scope("${target}" _scope)
 
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     set(_compile_flags -fno-omit-frame-pointer -g)
@@ -538,30 +542,35 @@ function(vigil_enable_sanitizers target)
     if(VIGIL_ENABLE_ASAN)
       list(APPEND _compile_flags -fsanitize=address,undefined -fno-sanitize-recover=all)
       list(APPEND _link_flags    -fsanitize=address,undefined)
+      set(_sanitizer_label "ASan + UBSan")
     elseif(VIGIL_ENABLE_TSAN)
       list(APPEND _compile_flags -fsanitize=thread)
       list(APPEND _link_flags    -fsanitize=thread)
+      set(_sanitizer_label "TSan")
     endif()
 
-    target_compile_options("${target}" ${_scope} ${_compile_flags})
-    target_link_options("${target}" ${_scope} ${_link_flags})
+    add_compile_options(${_compile_flags})
+    add_link_options(${_link_flags})
 
   elseif(MSVC)
     if(VIGIL_ENABLE_TSAN)
-      message(FATAL_ERROR "vigil_enable_sanitizers: ThreadSanitizer is not supported on MSVC.")
+      message(FATAL_ERROR "vigil_configure_sanitizers: ThreadSanitizer is not supported on MSVC.")
     endif()
 
     if(VIGIL_ENABLE_ASAN)
-      target_compile_options("${target}" ${_scope} /fsanitize=address /Zi)
-      target_link_options("${target}" ${_scope} /INCREMENTAL:NO)
+      add_compile_options(/fsanitize=address /Zi)
+      add_link_options(/INCREMENTAL:NO)
+      set(_sanitizer_label "ASan")
     endif()
 
   else()
     message(FATAL_ERROR
-      "vigil_enable_sanitizers: compiler '${CMAKE_CXX_COMPILER_ID}' "
+      "vigil_configure_sanitizers: compiler '${CMAKE_CXX_COMPILER_ID}' "
       "does not support sanitizer instrumentation."
     )
   endif()
+
+  message(STATUS "Vigil: Sanitizers enabled: ${_sanitizer_label}")
 endfunction()
 
 # ------------------------------------------------------------------------------

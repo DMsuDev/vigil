@@ -231,7 +231,6 @@ vigil_configure_compiler(vigil)
 vigil_configure_warnings(vigil)
 vigil_enable_clang_tidy(vigil)
 vigil_enable_coverage(vigil)
-vigil_enable_sanitizers(vigil)
 vigil_strip_dead_code(vigil)
 
 # Consumers on MSVC must use the conformant preprocessor to expand
