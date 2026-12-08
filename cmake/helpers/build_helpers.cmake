@@ -331,6 +331,103 @@ function(vigil_strip_dead_code target)
 endfunction()
 
 # ------------------------------------------------------------------------------
+# vigil_configure_clang_tidy()
+#
+# Locates and validates the clang-tidy executable when VIGIL_ENABLE_CLANG_TIDY
+# is active. Stores the configured invocation in VIGIL_CLANG_TIDY_COMMAND
+# without touching CMAKE_CXX_CLANG_TIDY so third-party targets remain unaffected.
+#
+# Call in the root CMakeLists.txt before adding subdirectories.
+# ------------------------------------------------------------------------------
+
+function(vigil_configure_clang_tidy)
+  if(NOT VIGIL_ENABLE_CLANG_TIDY)
+    unset(VIGIL_CLANG_TIDY_COMMAND CACHE)
+    return()
+  endif()
+
+  if(NOT PROJECT_IS_TOP_LEVEL)
+    message(WARNING
+      "[Vigil] VIGIL_ENABLE_CLANG_TIDY is ignored when Vigil is built as a subproject.")
+    return()
+  endif()
+
+  if(NOT CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    message(FATAL_ERROR
+      "[Vigil] VIGIL_ENABLE_CLANG_TIDY requires a Ninja or Makefile generator "
+      "(got '${CMAKE_GENERATOR}').")
+  endif()
+
+  find_program(VIGIL_CLANG_TIDY_EXECUTABLE
+    NAMES clang-tidy
+    DOC   "Path to clang-tidy executable"
+  )
+
+  if(NOT VIGIL_CLANG_TIDY_EXECUTABLE)
+    message(FATAL_ERROR
+      "[Vigil] VIGIL_ENABLE_CLANG_TIDY=ON, but 'clang-tidy' was not found in PATH.")
+  endif()
+
+  # Verify that the .clang-tidy configuration file is valid before building.
+  if(EXISTS "${VIGIL_BASE_FOLDER}/.clang-tidy")
+    execute_process(
+      COMMAND "${VIGIL_CLANG_TIDY_EXECUTABLE}" --verify-config
+      WORKING_DIRECTORY "${VIGIL_BASE_FOLDER}"
+      RESULT_VARIABLE _verify_res
+      OUTPUT_QUIET
+      ERROR_VARIABLE _verify_err
+    )
+    if(NOT _verify_res EQUAL 0)
+      message(FATAL_ERROR
+        "[Vigil] Invalid .clang-tidy configuration:\n${_verify_err}")
+    endif()
+  endif()
+
+  set(_cmd
+    "${VIGIL_CLANG_TIDY_EXECUTABLE}"
+    "--config-file=${VIGIL_BASE_FOLDER}/.clang-tidy"
+  )
+
+  if(MSVC)
+    # clang-tidy does not reliably infer MSVC's exception mode from /EHsc.
+    list(APPEND _cmd "--extra-arg=/EHsc")
+  endif()
+
+  set(VIGIL_CLANG_TIDY_COMMAND "${_cmd}" CACHE INTERNAL
+    "Configured clang-tidy command line for Vigil targets.")
+
+  message(STATUS "Vigil: clang-tidy enabled: ${VIGIL_CLANG_TIDY_EXECUTABLE}")
+endfunction()
+
+# ------------------------------------------------------------------------------
+# vigil_enable_clang_tidy(target)
+#
+# Safe to call on INTERFACE targets (no-op) and third-party targets (ignored
+# unless explicitly invoked).
+# ------------------------------------------------------------------------------
+
+function(vigil_enable_clang_tidy target)
+  if(NOT TARGET "${target}")
+    message(FATAL_ERROR "vigil_enable_clang_tidy: target '${target}' does not exist.")
+  endif()
+
+  if(NOT VIGIL_ENABLE_CLANG_TIDY OR NOT DEFINED VIGIL_CLANG_TIDY_COMMAND)
+    return()
+  endif()
+
+  # INTERFACE targets have no translation units to analyze.
+  get_target_property(_type "${target}" TYPE)
+  if(_type STREQUAL "INTERFACE_LIBRARY")
+    return()
+  endif()
+
+  set_target_properties("${target}" PROPERTIES
+    CXX_CLANG_TIDY "${VIGIL_CLANG_TIDY_COMMAND}"
+  )
+endfunction()
+
+
+# ------------------------------------------------------------------------------
 # vigil_enable_coverage(target)
 #
 # Enables code coverage instrumentation for a target when

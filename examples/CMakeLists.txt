@@ -45,6 +45,7 @@ function(vigil_add_example target_name source_file category)
 
   vigil_configure_compiler(${target_name})
   vigil_configure_warnings(${target_name})
+  vigil_enable_clang_tidy(${target_name})
   vigil_enable_coverage(${target_name})
   vigil_strip_dead_code(${target_name})
 

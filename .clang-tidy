@@ -43,6 +43,7 @@ Checks:
 - -bugprone-empty-catch                    # Allow empty catch blocks, e.g., in destructors. (Many functions must not throw)
 - clang-analyzer-*
 - -clang-analyzer-optin.performance.Padding
+- -clang-analyzer-optin.core.EnumCastOutOfRange # False positives in the MSVC std::filesystem bitmask implementation.
 - concurrency-*
 - misc-*
 - -misc-include-cleaner    # False positives with transitive includes in nested header graphs.
