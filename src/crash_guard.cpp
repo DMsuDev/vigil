@@ -58,7 +58,8 @@ namespace Constants {
     constexpr std::size_t ReasonBuffer = 512;
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    constexpr DWORD ThreadNameException = 0x406D1388;
+    constexpr DWORD ThreadNameException = 0x406D1388; // MSVC SetThreadName ('MCA' | 0x40000000)
+    constexpr DWORD CxxExceptionCode    = 0xE06D7363; // MSVC C++ exception ('msc' | 0xE0000000)
     constexpr ULONG StackGuaranteeBytes = 64 * 1024;
 #elif !defined(VIGIL_PLATFORM_WEB)
     constexpr std::size_t AltStackSize  = 64 * 1024;
@@ -551,6 +552,7 @@ const char* DescribeException(DWORD code) noexcept
         case EXCEPTION_ARRAY_BOUNDS_EXCEEDED: return "Array bounds exceeded";
         case EXCEPTION_DATATYPE_MISALIGNMENT: return "Datatype misalignment";
         case EXCEPTION_BREAKPOINT:            return "Breakpoint";
+        case Constants::CxxExceptionCode:     return "Unhandled C++ exception (std::terminate)";
         default:                              return "Unknown structured exception (SEH)";
     }
 }
