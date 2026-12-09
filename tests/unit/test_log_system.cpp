@@ -61,11 +61,10 @@ TEST(LogSystemTest, LifecycleCyclesAndIdempotence)
     LogSystem::Shutdown();
     EXPECT_FALSE(LogSystem::IsInitialized());
 
-    {
+    {   // First Init() establishes the active main logger; duplicate calls are ignored.
         ScopedRegistry registry("first");
         EXPECT_TRUE(LogSystem::IsInitialized());
 
-        // The first Init() wins; later calls are no-ops.
         LogSystem::Init(TestConfig("ignored").Get());
         EXPECT_EQ(LogSystem::Main().GetName(), "first");
 
@@ -75,7 +74,7 @@ TEST(LogSystemTest, LifecycleCyclesAndIdempotence)
     }
     EXPECT_FALSE(LogSystem::IsInitialized());
 
-    {   // Init() works again after a Shutdown(), with the new configuration.
+    {   // Re-initializing after Shutdown() applies the new configuration cleanly.
         ScopedRegistry registry("second");
         EXPECT_EQ(LogSystem::Main().GetName(), "second");
     }
@@ -97,6 +96,8 @@ TEST(LogSystemTest, PreInitBehavior)
         LogSystem::SetMain("x");
         LogSystem::SetLevel("x", LogLevel::Error);
         LogSystem::SetGlobalLevel(LogLevel::Error);
+        LogSystem::SetGlobalFileLevel(LogLevel::Error);
+        LogSystem::SetConsoleLevel(LogLevel::Error);
         LogSystem::Flush("x");
         LogSystem::FlushAll();
     });
@@ -121,17 +122,17 @@ TEST(LogSystemTest, LoggingBeforeInitIsDroppedWithoutThrowing)
 #endif // !VIGIL_ENABLE_ASSERTS
 
 // =============================================================================
-// Main logger
+// Main & named loggers
 // =============================================================================
 
 TEST(LogSystemTest, MainLoggerNameAndInitialLevel)
 {
-    {
+    {   // Default configuration uses "Main" at Trace level.
         ScopedRegistry registry;
-        EXPECT_EQ(LogSystem::Main().GetName(), "Main"); // default name
+        EXPECT_EQ(LogSystem::Main().GetName(), "Main");
         EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Trace);
     }
-    {
+    {   // Custom main logger name and initial threshold.
         ScopedRegistry registry(TestConfig("app").Level(LogLevel::Error));
         EXPECT_EQ(LogSystem::Main().GetName(), "app");
         EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Error);
@@ -146,45 +147,37 @@ TEST(LogSystemTest, SetMainPromotesANamedLogger)
     LogSystem::SetMain("promoted");
 
     EXPECT_EQ(LogSystem::Main().GetName(), "promoted");
-    EXPECT_EQ(LogSystem::Find("promoted"), nullptr); // no longer a named logger
+    EXPECT_EQ(LogSystem::Find("promoted"), nullptr); // removed from the named registry
 
     // Unknown names leave the current main logger unchanged.
     LogSystem::SetMain("never_existed");
     EXPECT_EQ(LogSystem::Main().GetName(), "promoted");
 }
 
-// =============================================================================
-// Named loggers
-// =============================================================================
-
-TEST(LogSystemTest, NamedLoggerLifecycle)
+TEST(LogSystemTest, NamedLoggerLifecycleAndErrorHandling)
 {
     ScopedRegistry registry;
 
+    // Creation and lookup return the same underlying instance.
     auto& first = LogSystem::Create("worker");
     EXPECT_EQ(&LogSystem::Create("worker"), &first);
     EXPECT_EQ(&LogSystem::Get("worker"),    &first);
     EXPECT_EQ(LogSystem::Find("worker"),    &first);
 
-    // An existing logger wins: the new configuration is ignored.
+    // An existing logger wins: subsequent configuration is ignored.
     EXPECT_EQ(&LogSystem::Create(NamedConfig("worker").Level(LogLevel::Warn)), &first);
     EXPECT_EQ(first.GetLevel(), LogLevel::Trace);
 
+    // Removing frees the name so it can be re-created with new settings.
     LogSystem::Remove("worker");
     EXPECT_EQ(LogSystem::Find("worker"), nullptr);
-
-    // A removed name can be created again.
     EXPECT_EQ(LogSystem::Create(NamedConfig("worker").Level(LogLevel::Warn)).GetLevel(),
               LogLevel::Warn);
-}
 
-TEST(LogSystemTest, NamedLoggerErrorHandling)
-{
-    ScopedRegistry registry;
-
-    EXPECT_THROW((void)LogSystem::Create(""),                    std::invalid_argument);
-    EXPECT_THROW((void)LogSystem::Create(NamedConfig("")),       std::invalid_argument);
-    EXPECT_THROW((void)LogSystem::Get("does_not_exist"),         std::runtime_error);
+    // Invalid names and missing lookups report errors predictably.
+    EXPECT_THROW((void)LogSystem::Create(""),              std::invalid_argument);
+    EXPECT_THROW((void)LogSystem::Create(NamedConfig("")), std::invalid_argument);
+    EXPECT_THROW((void)LogSystem::Get("does_not_exist"),   std::runtime_error);
 
     EXPECT_EQ(LogSystem::Find("does_not_exist"), nullptr);
     EXPECT_NO_THROW(LogSystem::Remove("never_existed"));
@@ -192,16 +185,16 @@ TEST(LogSystemTest, NamedLoggerErrorHandling)
 }
 
 // =============================================================================
-// Log files
+// Log files & sink filtering
 // =============================================================================
 
 TEST(LogFileTest, NamedLoggerSharesOrOwnsItsFile)
 {
     ScopedRegistry registry;
 
-    auto& shared = LogSystem::Create("shared");
+    auto& shared           = LogSystem::Create("shared");
     auto& configuredShared = LogSystem::Create(NamedConfig("configured_shared"));
-    auto& own = LogSystem::Create(NamedConfig("own").File("own.log"));
+    auto& own              = LogSystem::Create(NamedConfig("own").File("own.log"));
 
     LogSystem::Main().Info("main message");
     shared.Info("simple shared message");
@@ -212,14 +205,14 @@ TEST(LogFileTest, NamedLoggerSharesOrOwnsItsFile)
     const std::string mainOutput = ReadFile(registry.LogPath());
     const std::string ownOutput  = ReadFile(InLogDir("own.log"));
 
-    EXPECT_NE(mainOutput.find("main message"), std::string::npos);
-    EXPECT_NE(mainOutput.find("simple shared message"), std::string::npos);
+    EXPECT_NE(mainOutput.find("main message"),              std::string::npos);
+    EXPECT_NE(mainOutput.find("simple shared message"),     std::string::npos);
     EXPECT_NE(mainOutput.find("configured shared message"), std::string::npos);
-    EXPECT_EQ(mainOutput.find("dedicated message"), std::string::npos);
+    EXPECT_EQ(mainOutput.find("dedicated message"),         std::string::npos);
 
-    EXPECT_NE(ownOutput.find("dedicated message"), std::string::npos);
-    EXPECT_EQ(ownOutput.find("main message"), std::string::npos);
-    EXPECT_EQ(ownOutput.find("simple shared message"), std::string::npos);
+    EXPECT_NE(ownOutput.find("dedicated message"),         std::string::npos);
+    EXPECT_EQ(ownOutput.find("main message"),              std::string::npos);
+    EXPECT_EQ(ownOutput.find("simple shared message"),     std::string::npos);
     EXPECT_EQ(ownOutput.find("configured shared message"), std::string::npos);
 }
 
@@ -232,6 +225,33 @@ TEST(LogFileTest, RelativePathsUseLogDirAndAbsolutePathsDoNot)
 
     EXPECT_TRUE(fs::exists(absolute));
     EXPECT_EQ(registry.LogPath(), absolute);
+}
+
+TEST(LogFileTest, DefaultFileNamesAreDerivedFromLoggerNames)
+{
+    for (const char* loggerName : { "generated_name", "already.log" })
+    {
+        LogSystem::Shutdown();
+
+        LogSystemConfig config;
+        config.Main.Name    = loggerName;
+        config.LogDir       = InLogDir("");
+        config.ConsoleLevel = LogLevel::Off;
+
+        const auto logPath      = InLogDir(loggerName);
+        const auto expectedPath = logPath.extension().empty()
+                                      ? fs::path{logPath.string() + ".log"}
+                                      : logPath;
+        std::error_code ec;
+        fs::remove(expectedPath, ec);
+
+        LogSystem::Init(config);
+        LogSystem::Main().Info("uses the default filename");
+        LogSystem::FlushAll();
+
+        EXPECT_TRUE(fs::exists(expectedPath)) << expectedPath;
+        LogSystem::Shutdown();
+    }
 }
 
 TEST(LogFileTest, FileIsCreatedLazilyOnlyByMessagesThatPassTheFileLevel)
@@ -250,9 +270,25 @@ TEST(LogFileTest, FileIsCreatedLazilyOnlyByMessagesThatPassTheFileLevel)
     EXPECT_TRUE(fs::exists(registry.LogPath()));
 }
 
+TEST(LogFileTest, SetGlobalFileLevelAppliesToDedicatedFiles)
+{
+    ScopedRegistry registry;
+    auto& dedicated = LogSystem::Create(
+        NamedConfig("Dedicated").File("dedicated_level.log"));
+
+    LogSystem::SetGlobalFileLevel(LogLevel::Error);
+    dedicated.Info("filtered from dedicated file");
+    dedicated.Error("written to dedicated file");
+    LogSystem::FlushAll();
+
+    const std::string contents = ReadFile(InLogDir("dedicated_level.log"));
+    EXPECT_EQ(contents.find("filtered from dedicated file"), std::string::npos);
+    EXPECT_NE(contents.find("written to dedicated file"),    std::string::npos);
+}
+
 TEST(LogFileTest, ImmediateCreationAndFileModes)
 {
-    {   // Immediate: the file exists right after Init().
+    {   // Immediate mode creates the file on disk as soon as Init() completes.
         ScopedRegistry registry(
             TestConfig("immediate").File("immediate.log", FileCreationMode::Immediate));
         EXPECT_TRUE(fs::exists(registry.LogPath()));
@@ -267,13 +303,54 @@ TEST(LogFileTest, ImmediateCreationAndFileModes)
         return fs::file_size(path);
     };
 
-    EXPECT_GT(createWithMode("appending",   FileOpenMode::Append),   0u); // keeps old content
-    EXPECT_EQ(createWithMode("truncating",  FileOpenMode::Truncate), 0u); // clears it
+    EXPECT_GT(createWithMode("appending",  FileOpenMode::Append),   0u); // preserves old content
+    EXPECT_EQ(createWithMode("truncating", FileOpenMode::Truncate), 0u); // clears old content
+}
+
+TEST(LogFileTest, InvalidFilePathIsContainedForImmediateAndLazyCreation)
+{
+    // Create a regular file to act as an invalid parent directory path across all OSes.
+    const auto blockingFile = fs::absolute(InLogDir("not_a_directory.txt"));
+    {
+        std::ofstream file(blockingFile);
+        ASSERT_TRUE(file.is_open());
+        file << "block";
+    }
+
+    {   // Immediate mode: sink initialization fails gracefully and leaves console logging intact.
+        ScopedRegistry registry(
+            TestConfig("bad_immediate")
+                .File(blockingFile / "child.log", FileCreationMode::Immediate));
+
+        EXPECT_TRUE(LogSystem::IsInitialized());
+        EXPECT_NO_THROW(LogSystem::Main().Info("console path remains usable"));
+    }
+
+    {   // Lazy mode: deferred sink creation fails on first log call without throwing or crashing.
+        ScopedRegistry registry(
+            TestConfig("bad_lazy")
+                .File(blockingFile / "child.log", FileCreationMode::Lazy));
+
+        EXPECT_NO_THROW(LogSystem::Main().Info("trigger deferred file creation"));
+        EXPECT_NO_THROW(LogSystem::FlushAll());
+    }
 }
 
 // =============================================================================
-// Levels
+// Levels & formatting
 // =============================================================================
+
+TEST(LogLevelTest, ToStringCoversEveryLevelAndUnknownValues)
+{
+    EXPECT_EQ(ToString(LogLevel::Trace),    "Trace");
+    EXPECT_EQ(ToString(LogLevel::Debug),    "Debug");
+    EXPECT_EQ(ToString(LogLevel::Info),     "Info");
+    EXPECT_EQ(ToString(LogLevel::Warn),     "Warn");
+    EXPECT_EQ(ToString(LogLevel::Error),    "Error");
+    EXPECT_EQ(ToString(LogLevel::Critical), "Critical");
+    EXPECT_EQ(ToString(LogLevel::Off),      "Off");
+    EXPECT_EQ(ToString(static_cast<LogLevel>(99)), "Unknown");
+}
 
 TEST(LoggerTest, SeverityThresholdFiltersLowerLevels)
 {
@@ -309,7 +386,7 @@ TEST(LoggerTest, LevelChangesApplyOnlyToLaterMessages)
     EXPECT_EQ(received[0].Message, "before the change");
 }
 
-TEST(LogSystemTest, GlobalAndPerLoggerLevels)
+TEST(LogSystemTest, GlobalConsoleAndPerLoggerLevels)
 {
     ScopedRegistry registry;
 
@@ -321,17 +398,22 @@ TEST(LogSystemTest, GlobalAndPerLoggerLevels)
     EXPECT_EQ(b.GetLevel(), LogLevel::Trace);
     EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Trace);
 
+    std::vector<LevelChangeEvent> changes;
+    LogSystem::SetOnLevelChange([&](const LevelChangeEvent& event) {
+        changes.push_back(event);
+    });
+
+    LogSystem::SetConsoleLevel(LogLevel::Error);
     LogSystem::SetGlobalLevel(LogLevel::Error);
+
     EXPECT_EQ(a.GetLevel(), LogLevel::Error);
     EXPECT_EQ(b.GetLevel(), LogLevel::Error);
     EXPECT_EQ(LogSystem::Main().GetLevel(), LogLevel::Error);
+    ASSERT_EQ(changes.size(), 1u);
+    EXPECT_EQ(changes[0].NewLevel, LogLevel::Error);
 
     EXPECT_NO_THROW(LogSystem::SetLevel("missing", LogLevel::Off));
 }
-
-// =============================================================================
-// Formatting and flushing
-// =============================================================================
 
 TEST(LoggerTest, MessagesAreFormattedOnlyWhenArgumentsAreGiven)
 {
@@ -349,21 +431,17 @@ TEST(LoggerTest, MessagesAreFormattedOnlyWhenArgumentsAreGiven)
     EXPECT_EQ(received[2].Message, "literal {}");
 }
 
-TEST(LoggerTest, FlushBehavior)
+TEST(LoggerTest, FlushBehaviorAndSystemTargeting)
 {
     ScopedRegistry registry;
     auto& logger = LogSystem::Main();
+
     logger.Info("explicit flush");
     logger.Flush();
     EXPECT_NE(ReadFile(registry.LogPath()).find("explicit flush"), std::string::npos);
 
-    logger.Warn("automatic flush"); // Warn and above are flushed without asking
+    logger.Warn("automatic flush"); // Warn and above flush automatically
     EXPECT_NE(ReadFile(registry.LogPath()).find("automatic flush"), std::string::npos);
-}
-
-TEST(LogSystemTest, SystemFlushTargetsTheRightLoggers)
-{
-    ScopedRegistry registry;
 
     LogSystem::Create("named");
     std::vector<std::string> flushed;
@@ -379,7 +457,7 @@ TEST(LogSystemTest, SystemFlushTargetsTheRightLoggers)
     EXPECT_EQ(flushed.size(), 1u);
 
     LogSystem::FlushAll();
-    EXPECT_EQ(std::count(flushed.begin(), flushed.end(), "Main"), 1);
+    EXPECT_EQ(std::count(flushed.begin(), flushed.end(), "Main"),  1);
     EXPECT_EQ(std::count(flushed.begin(), flushed.end(), "named"), 2);
 }
 
@@ -418,14 +496,16 @@ TEST(LoggingMacroTest, FreeFunctionsLogThroughTheMainLogger)
     vigil::Critical("c");
 
     vigil::Log(LogLevel::Warn, "runtime level");
+    vigil::Log(LogLevel::Warn, "formatted {}", 7);
     vigil::Info("x={} y={} z={}", 1, 2.5f, "hello");
 
     const auto received = messages.Messages();
-    ASSERT_EQ(received.size(), 8u);
+    ASSERT_EQ(received.size(), 9u);
     for (std::size_t i = 0; i < 6; ++i)
         EXPECT_EQ(received[i].Level, kAllLevels[i]);
     EXPECT_EQ(received[6].Level, LogLevel::Warn);
-    EXPECT_EQ(received[7].Message, "x=1 y=2.5 z=hello");
+    EXPECT_EQ(received[7].Message, "formatted 7");
+    EXPECT_EQ(received[8].Message, "x=1 y=2.5 z=hello");
 }
 
 TEST(LoggingMacroTest, MacrosRespectTheRuntimeLevel)

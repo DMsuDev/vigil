@@ -22,8 +22,8 @@
 using namespace vigil;
 
 // NOTE: LogOncePolicy and LogTTLPolicy store state in process-wide statics
-// with no public Reset(). Every test therefore uses a key derived from the
-// test name (via __func__) to stay independent of run order.
+// with no public Reset(). Every test therefore uses a unique key per test
+// case to remain independent of execution order.
 
 // =============================================================================
 // LogOncePolicy
@@ -90,9 +90,9 @@ TEST(LogLimiterTest, LogTTLShouldLogBlocksRepeatsWithinTTLWindow)
 
 TEST(LogLimiterTest, LogTTLShouldLogAllowsLoggingAfterTTLExpires)
 {
-    const std::string key       = "LogTTLShouldLogAllowsAfterExpiry";
-    constexpr double  kTTL      = 0.05; // 50 ms
-    constexpr auto    kWait     = std::chrono::milliseconds{150};
+    const std::string key   = "LogTTLShouldLogAllowsAfterExpiry";
+    constexpr double  kTTL  = 0.05; // 50 ms
+    constexpr auto    kWait = std::chrono::milliseconds{150};
 
     EXPECT_TRUE(LogTTLPolicy::ShouldLog(key, kTTL));
     std::this_thread::sleep_for(kWait);
@@ -136,4 +136,28 @@ TEST(LogLimiterTest, LogTTLWritesTwoMessagesAcrossTwoWindows)
     LogTTLPolicy::LogTTL(key, kTTL, LogLevel::Info, "window 2");
 
     EXPECT_EQ(messages.Count(), 2u);
+}
+
+// =============================================================================
+// Uninitialized system guard
+// =============================================================================
+
+TEST(LogLimiterTest, LoggingPoliciesHandleAnUninitializedLogSystem)
+{
+    LogSystem::Shutdown();
+    ASSERT_FALSE(LogSystem::IsInitialized());
+
+#if defined(VIGIL_ENABLE_ASSERTS)
+    EXPECT_DEATH(
+        LogOncePolicy::LogOnce("uninitialized_once", LogLevel::Warn, "ignored"),
+        "called before Init");
+    EXPECT_DEATH(
+        LogTTLPolicy::LogTTL("uninitialized_ttl", 1.0, LogLevel::Warn, "ignored"),
+        "called before Init");
+#else
+    EXPECT_NO_THROW(
+        LogOncePolicy::LogOnce("uninitialized_once", LogLevel::Warn, "ignored"));
+    EXPECT_NO_THROW(
+        LogTTLPolicy::LogTTL("uninitialized_ttl", 1.0, LogLevel::Warn, "ignored"));
+#endif
 }

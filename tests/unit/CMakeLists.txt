@@ -72,6 +72,7 @@ target_link_libraries(vigil_tests
 target_include_directories(vigil_tests
   PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/src"
 )
 
 # ------------------------------------------------------------------------------
