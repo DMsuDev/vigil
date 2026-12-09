@@ -284,6 +284,10 @@
 #if defined(VIGIL_ENABLE_COVERAGE) && defined(VIGIL_COMPILER_CLANG)
     extern "C" int __llvm_profile_write_file();
     #define VIGIL_FLUSH_COVERAGE() ((void)__llvm_profile_write_file())
+#elif defined(VIGIL_ENABLE_COVERAGE) && defined(VIGIL_COMPILER_GCC)
+    extern "C" void __gcov_dump();
+    extern "C" void __gcov_reset();
+    #define VIGIL_FLUSH_COVERAGE() do { __gcov_dump(); __gcov_reset(); } while (0)
 #else
     #define VIGIL_FLUSH_COVERAGE() ((void)0)
 #endif
