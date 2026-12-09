@@ -12,6 +12,7 @@ Everything required to work on Vigil day to day: building, testing, static analy
     - [Build Checks for Contributors](#build-checks-for-contributors)
   - [Testing](#testing)
     - [Testing Guidelines](#testing-guidelines)
+    - [PowerShell Runners](#powershell-runners)
   - [Static Analysis and Warnings](#static-analysis-and-warnings)
   - [Code Style](#code-style)
   - [Pre-Commit Hooks](#pre-commit-hooks)
@@ -23,6 +24,7 @@ Everything required to work on Vigil day to day: building, testing, static analy
 - **Core tools:** CMake 3.28+ and a C++17 compiler (GCC 13+, Clang 18+, MSVC, or Apple Clang).
 - **Ninja (recommended):** Required for `compile_commands.json` and `clang-tidy`.
 - **Platform build tools:** POSIX shell, `make`, and a C compiler on Linux/macOS (for `libbacktrace`); Visual Studio C++ workload on Windows (use a Developer shell for `windows-ninja-*` presets).
+- **Script helpers:** PowerShell 5.1+ on Windows. WSL is required for the Linux runners; LLVM `clang++`, `llvm-profdata`, and `llvm-cov` are required for `scripts/coverage.ps1`.
 - **Optional:** [pre-commit](https://pre-commit.com) and [git-cliff](https://git-cliff.org).
 - **Network access:** Needed on first configure to fetch GoogleTest via `FetchContent`.
 
@@ -57,6 +59,9 @@ ctest --test-dir build --output-on-failure
 | `package-shared`  | Install configuration with system `fmt`, shared library, and no tests or examples.                                                 |
 | `consumer-full`   | Runs consumer (`find_package`, `FetchContent`, `add_subdirectory`) and crash tests against an installed package.                   |
 | `consumer-source` | Runs consumer and crash tests from source without the `find_package` test.                                                         |
+| `asan`            | AddressSanitizer and UndefinedBehaviorSanitizer with unit tests.                                                                   |
+| `tsan`            | ThreadSanitizer with unit tests on Linux and macOS.                                                                                |
+| `coverage`        | LLVM/GCC coverage instrumentation; Windows Ninja also builds the `coverage` target.                                                |
 
 Presets do not set `VIGIL_ENABLE_ASSERTS` or `VIGIL_ENABLE_SCOPED_LOG`, so each configuration keeps its own default (see [Configuration Details](getting-started.md#configuration-details)).
 
@@ -96,6 +101,33 @@ ctest --test-dir build -L install
 - Crash test cases expect non-zero exit codes (`WILL_FAIL`); add new crash triggers in `tests/crash/` and register them in `tests/crash/CMakeLists.txt`.
 - To run crash and consumer suites locally, use the `*-consumer-full` or `*-consumer-source` presets (e.g., `ctest --preset linux-consumer-full-release`). If configuring manually with a multi-config generator, pass `-C Debug` or `-C Release` to `ctest`.
 - Enable coverage instrumentation with `-DVIGIL_ENABLE_COVERAGE=ON` (requires `VIGIL_BUILD_TESTS=ON`).
+
+### PowerShell Runners
+
+The scripts under `scripts/` coordinate CMake presets and keep logs and JUnit
+reports under `build/test-matrix/`. Run them from PowerShell on Windows; the
+Linux scripts invoke WSL and select Clang or GCC inside the Linux environment.
+
+```powershell
+# Complete Windows and WSL/Linux matrix.
+.\scripts\run-build-test-matrix.ps1 -Configuration Debug
+
+# Windows static, shared, and Ninja ASan builds.
+.\scripts\run-windows-build-tests.ps1 -Target All
+
+# WSL/Linux ASan + UBSan and the regular TSan preset.
+.\scripts\run-wsl-linux-build-tests.ps1 -Target All
+
+# Consumer crash tests using linux-consumer-source.
+.\scripts\run-wsl-linux-crash-tests.ps1 -Configuration Release
+
+# Configure windows-ninja-coverage and generate the HTML report.
+.\scripts\coverage.ps1 -NoOpen
+```
+
+Use `-Help` on any `run-*.ps1` script for its targets and options. The matrix
+runners continue after individual failures and exit non-zero if any configure,
+build, or test phase fails.
 
 ## Static Analysis and Warnings
 
