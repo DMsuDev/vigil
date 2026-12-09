@@ -180,7 +180,7 @@ private:
  * @hideinitializer
  */
 #define VIGIL_SCOPED_LOG(scope) \
-    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_, __COUNTER__)(scope)
+    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_, __LINE__ )(scope)
 
 /**
  * @def VIGIL_SCOPED_LOG_LEVEL(scope, level)
@@ -191,7 +191,7 @@ private:
  * @hideinitializer
  */
 #define VIGIL_SCOPED_LOG_LEVEL(scope, level) \
-    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_, __COUNTER__)(scope, level)
+    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_, __LINE__ )(scope, level)
 
 /**
  * @def VIGIL_SCOPED_LOG_FUNCTION()
@@ -199,7 +199,7 @@ private:
  * @hideinitializer
  */
 #define VIGIL_SCOPED_LOG_FUNCTION()                                      \
-    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_fn_, __COUNTER__)(   \
+    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_fn_, __LINE__ )(   \
         ::vigil::detail::CleanFunctionSignature(VIGIL_CURRENT_FUNCTION))
 
 /**
@@ -210,7 +210,7 @@ private:
  * @hideinitializer
  */
 #define VIGIL_SCOPED_LOG_FUNCTION_LEVEL(level)                                  \
-    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_fn_, __COUNTER__)(          \
+    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_scope_fn_, __LINE__ )(          \
         ::vigil::detail::CleanFunctionSignature(VIGIL_CURRENT_FUNCTION), level)
 /** @} */
 
@@ -247,7 +247,7 @@ private:
  */
 #define VIGIL_SCOPE_BEGIN(scope) \
     {                            \
-    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_manual_scope_, __COUNTER__)(scope)
+    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_manual_scope_, __LINE__ )(scope)
 
 /**
  * @def VIGIL_SCOPE_BEGIN_LEVEL(scope, level)
@@ -260,7 +260,7 @@ private:
  */
 #define VIGIL_SCOPE_BEGIN_LEVEL(scope, level) \
     {                                         \
-    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_manual_scope_, __COUNTER__)(scope, level)
+    ::vigil::ScopedLogger VIGIL_CONCAT(_vigil_manual_scope_, __LINE__ )(scope, level)
 
 /**
  * @def VIGIL_SCOPE_END()
