@@ -5,17 +5,15 @@
 
 #include "stack_trace.h"
 
-#include "vigil/detail/platform_detection.h"
 #include "vigil/detail/symbol_utils.h"
 
-#include <algorithm>
-#include <iomanip>
 #include <limits>
-#include <sstream>
-#include <unordered_set>
 
 #if defined(VIGIL_ENABLE_STACK_TRACE)
     #include "detail/stack_trace_backend.h"
+    #include <iomanip>
+    #include <sstream>
+    #include <unordered_set>
 #endif
 
 namespace vigil {
@@ -23,6 +21,8 @@ namespace vigil {
 //==============================================================================
 // Internal helpers
 //==============================================================================
+
+#if defined(VIGIL_ENABLE_STACK_TRACE)
 
 namespace {
 
@@ -101,6 +101,8 @@ constexpr std::size_t kPointerWidth = sizeof(void*) * 2;
 }
 
 } // namespace
+
+#endif
 
 //==============================================================================
 // StackTrace::Capture / CaptureFromAddresses
