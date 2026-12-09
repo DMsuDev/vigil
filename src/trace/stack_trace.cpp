@@ -14,10 +14,10 @@
     #include <sstream>
     #include <unordered_set>
 
-    #if defined(_MSC_VER)
+    #if defined(VIGIL_COMPILER_MSVC) || defined(VIGIL_COMPILER_CLANG_CL)
         #include <intrin.h>
         #define VIGIL_CALLER_ADDRESS() _ReturnAddress()
-    #elif defined(__GNUC__) || defined(__clang__)
+    #elif defined(VIGIL_COMPILER_CLANG) || defined(VIGIL_COMPILER_GCC)
         // Strip Pointer Authentication (PAC) bits on ARM64 / Apple Silicon so the
         // address matches raw PCs returned by backtrace().
         #define VIGIL_CALLER_ADDRESS() \
