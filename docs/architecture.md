@@ -114,7 +114,9 @@ platform-specific backend.
 
 The backend exposes two operations:
 
-- `CaptureFrames(skip, max)` captures and resolves the current stack.
+- `CaptureFrames(skip, max, callerBoundary)` captures the current stack, trims
+  internal and sanitizer frames up to the caller's return address via
+  `SliceFromBoundary`, and resolves the remaining frames.
 - `ResolveAddresses(addresses, count)` resolves previously captured addresses,
   as used by the crash pipeline.
 
@@ -239,7 +241,7 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 ### Crash handling
 
 - **The crash handlers defer report generation to the watchdog thread.** However, POSIX raw frame capture currently uses `backtrace()`, which is not formally async-signal-safe. Priming it during installation does not change that guarantee. Symbolization and formatting happen later on the watchdog thread.
-- **`g_State` is leaked on purpose** so a crash during static destruction still finds it alive.
+- **`CrashState` (`State()`) is leaked on purpose** so a crash during static destruction still finds it alive, while function-local initialization keeps startup allocation failures on an ordinary call stack.
 - **The report order is deliberate**: write the report file, attempt logging, then invoke the user callback. The deadline triggers forced process termination if the reporting pipeline does not finish.
 - **Only the first crash is reported.** Later crashing threads park, and the deadline covers a crash inside the watchdog itself.
 - **The deadline is skipped under a debugger**, since it exists to catch hangs and would otherwise kill the process a few seconds after the crash.
