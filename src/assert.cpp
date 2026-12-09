@@ -84,6 +84,9 @@ namespace vigil::detail {
     // Break into the debugger if one is attached
     VIGIL_DEBUGBREAK_IF_ATTACHED();
 
+    // Flush code coverage data before aborting
+    VIGIL_FLUSH_COVERAGE();
+
     // Forcefully terminate the program to prevent execution with an invalid state
     std::abort();
 }

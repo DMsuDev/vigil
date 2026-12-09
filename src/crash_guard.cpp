@@ -113,6 +113,9 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
 
 [[noreturn]] void HardExit() noexcept
 {
+    // Flush code coverage data before aborting
+    VIGIL_FLUSH_COVERAGE();
+
 #if defined(VIGIL_PLATFORM_WINDOWS)
     TerminateProcess(GetCurrentProcess(), EXIT_FAILURE);
     std::abort();
