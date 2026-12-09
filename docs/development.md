@@ -24,7 +24,7 @@ Everything required to work on Vigil day to day: building, testing, static analy
 - **Core tools:** CMake 3.28+ and a C++17 compiler (GCC 13+, Clang 18+, MSVC, or Apple Clang).
 - **Ninja (recommended):** Required for `compile_commands.json` and `clang-tidy`.
 - **Platform build tools:** POSIX shell, `make`, and a C compiler on Linux/macOS (for `libbacktrace`); Visual Studio C++ workload on Windows (use a Developer shell for `windows-ninja-*` presets).
-- **Script helpers:** PowerShell 5.1+ on Windows. WSL is required for the Linux runners; LLVM `clang++`, `llvm-profdata`, and `llvm-cov` are required for `scripts/coverage.ps1`.
+- **Script helpers:** PowerShell 5.1+ on Windows. WSL is required for the Linux runners. Windows coverage requires `clang++`, `llvm-profdata`, and `llvm-cov`; WSL coverage requires GCC, `gcov`, `lcov`, and `genhtml`.
 - **Optional:** [pre-commit](https://pre-commit.com) and [git-cliff](https://git-cliff.org).
 - **Network access:** Needed on first configure to fetch GoogleTest via `FetchContent`.
 
@@ -123,6 +123,9 @@ Linux scripts invoke WSL and select Clang or GCC inside the Linux environment.
 
 # Configure windows-ninja-coverage and generate the HTML report.
 .\scripts\coverage.ps1 -NoOpen
+
+# Configure linux-coverage in WSL and generate the HTML report.
+.\scripts\run-wsl-linux-coverage.ps1 -NoOpen
 ```
 
 Use `-Help` on any `run-*.ps1` script for its targets and options. The matrix
