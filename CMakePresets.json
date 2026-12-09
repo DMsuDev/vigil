@@ -68,6 +68,18 @@
       }
     },
     {
+      "name": "cfg-coverage",
+      "hidden": true,
+      "description": "Mixin: GCC/Clang code coverage with unit tests.",
+      "cacheVariables": {
+        "VIGIL_BUILD_TESTS": true,
+        "VIGIL_ENABLE_ASSERTS": "ON",
+        "VIGIL_ENABLE_COVERAGE": true,
+        "VIGIL_CRASH_TESTS": true,
+        "VIGIL_INSTALL_TESTS_CLEANUP": false
+      }
+    },
+    {
       "name": "cfg-package",
       "hidden": true,
       "description": "Distributable library: install target, system fmt, no tests or examples.",
@@ -276,6 +288,21 @@
       ]
     },
     {
+      "name": "windows-ninja-ci-asan",
+      "displayName": "Windows - Ninja - CI ASan (Clang-Tidy, Warnings as Errors)",
+      "cacheVariables": {
+        "VIGIL_ENABLE_CLANG_TIDY": true
+      },
+      "inherits": [
+        "cfg-asan",
+        "cfg-werror",
+        "cfg-dev",
+        "link-static",
+        "plat-windows-ninja",
+        "base"
+      ]
+    },
+    {
       "name": "windows-ninja-asan",
       "displayName": "Windows - Ninja - ASan",
       "inherits": [
@@ -284,6 +311,20 @@
         "plat-windows-ninja",
         "base"
       ]
+    },
+    {
+      "name": "windows-ninja-coverage",
+      "displayName": "Windows - Ninja - Coverage",
+      "inherits": [
+        "cfg-coverage",
+        "link-static",
+        "plat-windows-ninja",
+        "base"
+      ],
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
     },
     {
       "name": "windows-ninja-package-static",
@@ -360,6 +401,36 @@
       ]
     },
     {
+      "name": "linux-ci-asan",
+      "displayName": "Linux - Ninja - CI ASan + UBSan (Clang-Tidy, Warnings as Errors)",
+      "cacheVariables": {
+        "VIGIL_ENABLE_CLANG_TIDY": true
+      },
+      "inherits": [
+        "cfg-asan",
+        "cfg-werror",
+        "cfg-dev",
+        "link-static",
+        "plat-linux",
+        "base"
+      ]
+    },
+    {
+      "name": "linux-ci-tsan",
+      "displayName": "Linux - Ninja - CI TSan (Clang-Tidy, Warnings as Errors)",
+      "cacheVariables": {
+        "VIGIL_ENABLE_CLANG_TIDY": true
+      },
+      "inherits": [
+        "cfg-tsan",
+        "cfg-werror",
+        "cfg-dev",
+        "link-static",
+        "plat-linux",
+        "base"
+      ]
+    },
+    {
       "name": "linux-asan",
       "displayName": "Linux - Ninja - ASan + UBSan",
       "inherits": [
@@ -374,6 +445,16 @@
       "displayName": "Linux - Ninja - TSan",
       "inherits": [
         "cfg-tsan",
+        "link-static",
+        "plat-linux",
+        "base"
+      ]
+    },
+    {
+      "name": "linux-coverage",
+      "displayName": "Linux - Ninja - Coverage",
+      "inherits": [
+        "cfg-coverage",
         "link-static",
         "plat-linux",
         "base"
@@ -474,6 +555,16 @@
       ]
     },
     {
+      "name": "macos-coverage",
+      "displayName": "macOS - Ninja - Coverage",
+      "inherits": [
+        "cfg-coverage",
+        "link-static",
+        "plat-macos",
+        "base"
+      ]
+    },
+    {
       "name": "macos-package-static",
       "displayName": "macOS - Ninja - Package Static",
       "inherits": [
@@ -543,8 +634,11 @@
     { "name": "windows-ninja-dev-shared-release",      "configurePreset": "windows-ninja-dev-shared",      "inherits": "build-release" },
     { "name": "windows-ninja-ci-debug",                "configurePreset": "windows-ninja-ci",              "inherits": "build-debug" },
     { "name": "windows-ninja-ci-release",              "configurePreset": "windows-ninja-ci",              "inherits": "build-release" },
+    { "name": "windows-ninja-ci-asan-debug",           "configurePreset": "windows-ninja-ci-asan",         "inherits": "build-debug" },
+    { "name": "windows-ninja-ci-asan-release",         "configurePreset": "windows-ninja-ci-asan",         "inherits": "build-release" },
     { "name": "windows-ninja-asan-debug",              "configurePreset": "windows-ninja-asan",            "inherits": "build-debug" },
     { "name": "windows-ninja-asan-release",            "configurePreset": "windows-ninja-asan",            "inherits": "build-release" },
+    { "name": "windows-ninja-coverage",                "configurePreset": "windows-ninja-coverage",        "inherits": "build-debug", "targets": [ "coverage" ] },
     { "name": "windows-ninja-package-static",          "configurePreset": "windows-ninja-package-static",  "configuration": "Release" },
     { "name": "windows-ninja-package-shared",          "configurePreset": "windows-ninja-package-shared",  "configuration": "Release" },
     { "name": "windows-ninja-consumer-full-debug",     "configurePreset": "windows-ninja-consumer-full",   "inherits": "build-debug" },
@@ -557,10 +651,15 @@
     { "name": "linux-dev-shared-release",              "configurePreset": "linux-dev-shared",              "inherits": "build-release" },
     { "name": "linux-ci-debug",                        "configurePreset": "linux-ci",                      "inherits": "build-debug" },
     { "name": "linux-ci-release",                      "configurePreset": "linux-ci",                      "inherits": "build-release" },
+    { "name": "linux-ci-asan-debug",                   "configurePreset": "linux-ci-asan",                 "inherits": "build-debug" },
+    { "name": "linux-ci-asan-release",                 "configurePreset": "linux-ci-asan",                 "inherits": "build-release" },
+    { "name": "linux-ci-tsan-debug",                   "configurePreset": "linux-ci-tsan",                 "inherits": "build-debug" },
+    { "name": "linux-ci-tsan-release",                 "configurePreset": "linux-ci-tsan",                 "inherits": "build-release" },
     { "name": "linux-asan-debug",                      "configurePreset": "linux-asan",                    "inherits": "build-debug" },
     { "name": "linux-asan-release",                    "configurePreset": "linux-asan",                    "inherits": "build-release" },
     { "name": "linux-tsan-debug",                      "configurePreset": "linux-tsan",                    "inherits": "build-debug" },
     { "name": "linux-tsan-release",                    "configurePreset": "linux-tsan",                    "inherits": "build-release" },
+    { "name": "linux-coverage",                        "configurePreset": "linux-coverage",                "inherits": "build-debug", "targets": [ "coverage" ] },
     { "name": "linux-package-static",                  "configurePreset": "linux-package-static",          "configuration": "Release" },
     { "name": "linux-package-shared",                  "configurePreset": "linux-package-shared",          "configuration": "Release" },
     { "name": "linux-consumer-full-debug",             "configurePreset": "linux-consumer-full",           "inherits": "build-debug" },
@@ -577,6 +676,7 @@
     { "name": "macos-asan-release",                    "configurePreset": "macos-asan",                    "inherits": "build-release" },
     { "name": "macos-tsan-debug",                      "configurePreset": "macos-tsan",                    "inherits": "build-debug" },
     { "name": "macos-tsan-release",                    "configurePreset": "macos-tsan",                    "inherits": "build-release" },
+    { "name": "macos-coverage",                        "configurePreset": "macos-coverage",                "inherits": "build-debug", "targets": [ "coverage" ] },
     { "name": "macos-package-static",                  "configurePreset": "macos-package-static",          "configuration": "Release" },
     { "name": "macos-package-shared",                  "configurePreset": "macos-package-shared",          "configuration": "Release" },
     { "name": "macos-consumer-full-debug",             "configurePreset": "macos-consumer-full",           "inherits": "build-debug" },
@@ -657,6 +757,8 @@
     { "name": "windows-ninja-dev-shared-release",      "configurePreset": "windows-ninja-dev-shared",      "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-ninja-ci-debug",                "configurePreset": "windows-ninja-ci",              "inherits": [ "test-base", "test-debug" ] },
     { "name": "windows-ninja-ci-release",              "configurePreset": "windows-ninja-ci",              "inherits": [ "test-base", "test-release" ] },
+    { "name": "windows-ninja-ci-asan-debug",           "configurePreset": "windows-ninja-ci-asan",         "inherits": [ "test-base", "test-debug" ] },
+    { "name": "windows-ninja-ci-asan-release",         "configurePreset": "windows-ninja-ci-asan",         "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-ninja-asan-debug",              "configurePreset": "windows-ninja-asan",            "inherits": [ "test-base", "test-debug" ] },
     { "name": "windows-ninja-asan-release",            "configurePreset": "windows-ninja-asan",            "inherits": [ "test-base", "test-release" ] },
     { "name": "windows-ninja-consumer-full-debug",     "configurePreset": "windows-ninja-consumer-full",   "inherits": [ "test-consumer-full", "test-debug" ] },
@@ -669,6 +771,10 @@
     { "name": "linux-dev-shared-release",              "configurePreset": "linux-dev-shared",              "inherits": [ "test-base", "test-release" ] },
     { "name": "linux-ci-debug",                        "configurePreset": "linux-ci",                      "inherits": [ "test-base", "test-debug" ] },
     { "name": "linux-ci-release",                      "configurePreset": "linux-ci",                      "inherits": [ "test-base", "test-release" ] },
+    { "name": "linux-ci-asan-debug",                   "configurePreset": "linux-ci-asan",                 "inherits": [ "test-base", "test-debug" ] },
+    { "name": "linux-ci-asan-release",                 "configurePreset": "linux-ci-asan",                 "inherits": [ "test-base", "test-release" ] },
+    { "name": "linux-ci-tsan-debug",                   "configurePreset": "linux-ci-tsan",                 "inherits": [ "test-base", "test-debug" ] },
+    { "name": "linux-ci-tsan-release",                 "configurePreset": "linux-ci-tsan",                 "inherits": [ "test-base", "test-release" ] },
     { "name": "linux-asan-debug",                      "configurePreset": "linux-asan",                    "inherits": [ "test-base", "test-debug" ] },
     { "name": "linux-asan-release",                    "configurePreset": "linux-asan",                    "inherits": [ "test-base", "test-release" ] },
     { "name": "linux-tsan-debug",                      "configurePreset": "linux-tsan",                    "inherits": [ "test-base", "test-debug" ] },
