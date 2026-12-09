@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: coverage-\${{ github.ref }}
+  group: coverage-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -55,11 +55,14 @@ jobs:
       - name: Build & Run Coverage
         run: cmake --build --preset linux-coverage
 
-      - name: Publish summary
+      - name: Coverage summary
+        env:
+          BUILD_DIR: build/linux-coverage
         run: |
-          INFO_FILE="\${BUILD_DIR}/coverage.info"
-          covered="\$(awk -F'[:,]' '/^DA:/ && 3 > 0 n++ END print n + 0 ' "{INFO_FILE}")"
-          if [ "\${covered}" -eq 0 ]; then
+          INFO_FILE="${BUILD_DIR}/coverage.info"
+          covered="$(awk -F'[:,]' '/^DA:/ && $3 > 0 { n++ } END { print n + 0 }' "${INFO_FILE}")"
+
+          if [ "${covered}" -eq 0 ]; then
             echo "::error::Coverage report contains no executed lines."
             exit 1
           fi
@@ -67,7 +70,7 @@ jobs:
           {
             echo "### Coverage"
             echo '```text'
-            lcov --summary "\${INFO_FILE}" 2>&1
+            lcov --summary "${INFO_FILE}" 2>&1
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
 
