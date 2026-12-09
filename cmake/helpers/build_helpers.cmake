@@ -657,15 +657,16 @@ function(vigil_configure_coverage_target)
       return()
     endif()
 
-    # Normalize paths to forward slashes so lcov --extract matches consistently
-    # across Windows (MSYS2/MinGW) and Unix-like environments.
-    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/src/*"     _src_pattern)
-    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/include/*" _inc_pattern)
+    # Normalize paths to forward slashes and use '**' so lcov 2.x matches
+    # nested subdirectories such as src/**/detail/* and include/vigil/detail/*.
+    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/src/**"     _src_pattern)
+    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/include/**" _inc_pattern)
 
     set(_raw_info      "${_bin_dir}/coverage_raw.info")
     set(_filtered_info "${_bin_dir}/coverage.info")
 
     add_custom_target(coverage
+      COMMAND "${CMAKE_COMMAND}" -E rm -f "${_raw_info}" "${_filtered_info}"
       COMMAND "${VIGIL_LCOV_EXECUTABLE}"
               --zerocounters
               --directory "${_bin_dir}"
@@ -679,14 +680,14 @@ function(vigil_configure_coverage_target)
               --capture
               --directory "${_bin_dir}"
               --output-file "${_raw_info}"
-              --ignore-errors mismatch,inconsistent,source
+              --ignore-errors mismatch,inconsistent,source,gcov
 
       COMMAND "${VIGIL_LCOV_EXECUTABLE}"
               --extract "${_raw_info}"
               "${_src_pattern}"
               "${_inc_pattern}"
               --output-file "${_filtered_info}"
-              --ignore-errors unused
+              --ignore-errors unused,empty,inconsistent
 
       COMMAND "${VIGIL_GENHTML_EXECUTABLE}"
               "${_filtered_info}"
