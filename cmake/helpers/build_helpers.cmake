@@ -466,6 +466,14 @@ function(vigil_enable_coverage target)
   endif()
 
   _vigil_target_scope("${target}" _scope)
+  get_target_property(_type "${target}" TYPE)
+
+  # Static libraries leave coverage runtime linkage to their consumers.
+  if(_type STREQUAL "STATIC_LIBRARY")
+    set(_link_scope PUBLIC)
+  else()
+    set(_link_scope "${_scope}")
+  endif()
 
   target_compile_definitions("${target}" ${_scope} VIGIL_ENABLE_COVERAGE)
 
@@ -475,7 +483,7 @@ function(vigil_enable_coverage target)
       -fprofile-update=atomic
       -O0
     )
-    target_link_options("${target}" ${_scope} --coverage)
+    target_link_options("${target}" ${_link_scope} --coverage)
 
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
     target_compile_options("${target}" ${_scope}
@@ -483,7 +491,7 @@ function(vigil_enable_coverage target)
       -fcoverage-mapping
       -O0
     )
-    target_link_options("${target}" ${_scope} -fprofile-instr-generate)
+    target_link_options("${target}" ${_link_scope} -fprofile-instr-generate)
 
   else()
     message(FATAL_ERROR
