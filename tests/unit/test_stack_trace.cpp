@@ -90,10 +90,10 @@ TEST(StackTraceInternalTest, FramesToSkipOmitsInnermostFrames)
     ASSERT_GT(allFrames.size(), 1u);
     ASSERT_FALSE(skippedFrames.empty());
 
-    // Skipping 1 frame (InnerFrameCapture) must drop the innermost entry so the
-    // new top frame matches OuterFrameCapture (allFrames[1]), even without PDB symbols.
-    EXPECT_LT(skippedFrames.size(), allFrames.size());
-    EXPECT_EQ(skippedFrames.front().address, allFrames[1].address);
+    // Skipping 1 frame must remove exactly one physical frame. Comparing return
+    // addresses is not portable because separate captures can use distinct
+    // call-site PCs after platform/compiler optimization.
+    EXPECT_EQ(skippedFrames.size(), allFrames.size() - 1u);
 
     const std::string formatted = StackTrace::Format(skippedFrames);
     EXPECT_EQ(formatted.find("InnerFrameCapture"), std::string::npos);
