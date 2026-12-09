@@ -120,7 +120,7 @@ if(VIGIL_INSTALL_TESTS_CLEANUP AND NOT VIGIL_BUILD_TESTS)
   message(WARNING "[Vigil] VIGIL_INSTALL_TESTS_CLEANUP=ON requires VIGIL_BUILD_TESTS=ON.")
 endif()
 
-if(VIGIL_ENABLE_COVERAGE AND NOT VIGIL_BUILD_TESTS)
+if(PROJECT_IS_TOP_LEVEL AND VIGIL_ENABLE_COVERAGE AND NOT VIGIL_BUILD_TESTS)
   message(FATAL_ERROR "[Vigil] VIGIL_ENABLE_COVERAGE requires VIGIL_BUILD_TESTS=ON.")
 endif()
 
@@ -189,6 +189,12 @@ endif()
 
 if(VIGIL_BUILD_TESTS OR VIGIL_CONSUMER_TESTS OR VIGIL_CRASH_TESTS)
   message(STATUS "Vigil: Test suite execution is enabled.")
+  include(CTest)
   enable_testing()
   add_subdirectory(tests)
 endif()
+
+# ------------------------------------------------------------------------------
+#  Code Coverage Report
+# ------------------------------------------------------------------------------
+vigil_configure_coverage_target()

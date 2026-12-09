@@ -65,6 +65,7 @@ add_test(NAME vigil_crash_consumer
     --build-config    "${CMAKE_BUILD_TYPE}"
     --build-options
       "-DVIGIL_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DVIGIL_ENABLE_COVERAGE=${VIGIL_ENABLE_COVERAGE}"
       "-DCMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
       "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
 )
