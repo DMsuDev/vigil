@@ -39,7 +39,7 @@ namespace vigil {
  * @brief Represents a single frame in a captured stack trace.
  *
  * Inlined call sites are expanded as consecutive entries sharing the same
- * @ref address as their physical parent frame, innermost first.
+ * @c address as their physical parent frame, innermost first.
  */
 struct StackFrame
 {
@@ -85,7 +85,7 @@ public:
      * @param count     Number of entries in @p addresses.
      *
      * @return Resolved frames in the same order as @p addresses. Inlined call
-     *         sites are expanded after their physical parent frame.
+     *         sites precede their physical parent frame.
      */
     [[nodiscard]] static std::vector<StackFrame> CaptureFromAddresses(
         const void* const* addresses,
@@ -105,7 +105,7 @@ public:
     /**
      * @brief Captures and immediately formats the current stack trace.
      *
-     * Convenience wrapper around `Format(Capture(framesToSkip + 1, maxFrames))`.
+     * Convenience wrapper around @ref Capture and @ref Format.
      *
      * @param framesToSkip Frames to omit beyond this function itself.
      * @param maxFrames    Maximum number of frames to capture.

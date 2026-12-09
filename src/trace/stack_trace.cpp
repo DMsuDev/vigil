@@ -5,15 +5,26 @@
 
 #include "stack_trace.h"
 
+#include "vigil/detail/compiler_attributes.h"
 #include "vigil/detail/symbol_utils.h"
-
-#include <limits>
 
 #if defined(VIGIL_ENABLE_STACK_TRACE)
     #include "detail/stack_trace_backend.h"
     #include <iomanip>
     #include <sstream>
     #include <unordered_set>
+
+    #if defined(_MSC_VER)
+        #include <intrin.h>
+        #define VIGIL_CALLER_ADDRESS() _ReturnAddress()
+    #elif defined(__GNUC__) || defined(__clang__)
+        // Strip Pointer Authentication (PAC) bits on ARM64 / Apple Silicon so the
+        // address matches raw PCs returned by backtrace().
+        #define VIGIL_CALLER_ADDRESS() \
+            __builtin_extract_return_addr(__builtin_return_address(0))
+    #else
+        #define VIGIL_CALLER_ADDRESS() nullptr
+    #endif
 #endif
 
 namespace vigil {
@@ -42,14 +53,14 @@ constexpr std::size_t kPointerWidth = sizeof(void*) * 2;
 }
 
 // Cleans a demangled symbol name for human-readable output — GDB style:
-//   "<lambda_N>::operator()" → "<lambda>()"
-//   "(anonymous namespace)::"  → ""
+//   "<lambda_N>::operator()" -> "<lambda>()"
+//   "(anonymous namespace)::"  -> ""
 //   Appends "()" if the symbol doesn't already end with one.
 [[nodiscard]] std::string SimplifySymbol(std::string_view symbol)
 {
     std::string result{symbol};
 
-    // "<lambda_N>::operator()" → "<lambda>"
+    // "<lambda_N>::operator()" -> "<lambda>"
     constexpr std::string_view kLambdaOp = ">::operator()";
     std::size_t pos = result.find(kLambdaOp);
     while (pos != std::string::npos)
@@ -60,7 +71,7 @@ constexpr std::size_t kPointerWidth = sizeof(void*) * 2;
         pos = result.find(kLambdaOp, open + 8u); // 8 = len("<lambda>")
     }
 
-    // "(anonymous namespace)::" → ""
+    // "(anonymous namespace)::" -> ""
     constexpr std::string_view kAnonNs = "(anonymous namespace)::";
     pos = result.find(kAnonNs);
     while (pos != std::string::npos)
@@ -110,17 +121,11 @@ constexpr std::size_t kPointerWidth = sizeof(void*) * 2;
 
 #if defined(VIGIL_ENABLE_STACK_TRACE)
 
-std::vector<StackFrame> StackTrace::Capture(unsigned framesToSkip, unsigned maxFrames)
+VIGIL_NOINLINE std::vector<StackFrame> StackTrace::Capture(
+    unsigned framesToSkip,
+    unsigned maxFrames)
 {
-    // TODO: Improve this API by capturing the caller boundary with
-    // __builtin_return_address(0) (or a platform equivalent) instead of
-    // compensating for implementation-specific frames with hard-coded offsets.
-    constexpr unsigned kOwnFrames = 1u; // Capture() itself adds one frame/level to skip
-    const unsigned skip = (framesToSkip <= std::numeric_limits<unsigned>::max() - kOwnFrames)
-                        ? framesToSkip + kOwnFrames
-                        : framesToSkip;
-
-    return detail::CaptureFrames(skip, maxFrames);
+    return detail::CaptureFrames(framesToSkip, maxFrames, VIGIL_CALLER_ADDRESS());
 }
 
 std::vector<StackFrame> StackTrace::CaptureFromAddresses(
@@ -228,14 +233,17 @@ std::string StackTrace::Format(const std::vector<StackFrame>& frames)
 // StackTrace::CaptureAndFormat
 //==============================================================================
 
-std::string StackTrace::CaptureAndFormat(unsigned framesToSkip, unsigned maxFrames)
+VIGIL_NOINLINE std::string StackTrace::CaptureAndFormat(
+    unsigned framesToSkip,
+    unsigned maxFrames)
 {
-    constexpr unsigned kOwnFrames = 1u; // CaptureAndFormat() itself adds one frame/level to skip
-    const unsigned adjusted = (framesToSkip <= std::numeric_limits<unsigned>::max() - kOwnFrames)
-                            ? framesToSkip + kOwnFrames
-                            : framesToSkip;
-
-    return Format(Capture(adjusted, maxFrames));
+#if !defined(VIGIL_ENABLE_STACK_TRACE)
+    (void)framesToSkip;
+    (void)maxFrames;
+    return "Stack trace: <disabled by compile options>\n";
+#else
+    return Format(detail::CaptureFrames(framesToSkip, maxFrames, VIGIL_CALLER_ADDRESS()));
+#endif
 }
 
 } // namespace vigil

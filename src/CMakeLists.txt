@@ -68,6 +68,11 @@ set(VIGIL_INTERNAL_HEADERS
   "${VIGIL_INCLUDE_DIR}/vigil/detail/symbol_utils.h"
 )
 
+set(VIGIL_PRIVATE_HEADERS
+  "${CMAKE_CURRENT_SOURCE_DIR}/trace/stack_trace.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/trace/detail/stack_trace_backend.h"
+)
+
 set(VIGIL_GENERATED_HEADERS
   "${VIGIL_GENERATED_INCLUDE_DIR}/vigil/version.h"
 )
@@ -85,6 +90,13 @@ source_group(
   TREE "${VIGIL_INCLUDE_DIR}"
   PREFIX "Header Files/detail"
   FILES ${VIGIL_INTERNAL_HEADERS}
+)
+
+
+source_group(
+  TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+  PREFIX "Header Files/private"
+  FILES ${VIGIL_PRIVATE_HEADERS}
 )
 
 source_group(
@@ -124,6 +136,7 @@ target_sources(vigil
       "${CMAKE_CURRENT_SOURCE_DIR}"
     FILES
       ${VIGIL_INTERNAL_HEADERS}
+      ${VIGIL_PRIVATE_HEADERS}
 )
 
 add_library(vigil::vigil ALIAS vigil)
@@ -185,7 +198,7 @@ if(VIGIL_ENABLE_STACK_TRACE)
   target_compile_definitions(vigil PUBLIC VIGIL_ENABLE_STACK_TRACE)
 
   if(WIN32)
-    target_sources(vigil PRIVATE trace/detail/stack_trace_win.cpp)
+    target_sources(vigil PRIVATE trace/detail/stack_trace_win32.cpp)
     target_link_libraries(vigil PRIVATE dbghelp)
   else()
     include(libbacktrace)

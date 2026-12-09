@@ -3,18 +3,32 @@
 //  See LICENSE file in the project root for full license text.
 // -----------------------------------------------------------------------------
 
+#if !defined(_WIN32)
+
 #include "stack_trace_backend.h"
 
-#include <backtrace.h>    // libbacktrace
-#include <cxxabi.h>       // abi::__cxa_demangle
-#include <execinfo.h>     // backtrace()
+#include "vigil/detail/compiler_features.h"
+
+#include <backtrace.h> // libbacktrace
+
+#if VIGIL_HAS_INCLUDE(<cxxabi.h>)
+    #include <cxxabi.h> // abi::__cxa_demangle
+    #define VIGIL_HAS_CXXABI 1
+#endif
+
+#if VIGIL_HAS_INCLUDE(<execinfo.h>)
+    #include <execinfo.h> // backtrace()
+    #define VIGIL_HAS_EXECINFO 1
+#endif
+
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 
 namespace vigil::detail {
 
@@ -40,7 +54,7 @@ struct BacktraceState
 
     BacktraceState()
     {
-        // nullptr → libbacktrace locates the binary automatically:
+        // nullptr -> libbacktrace locates the binary automatically:
         //   Linux: /proc/self/exe
         //   macOS: _NSGetExecutablePath()
         // threaded=0: we serialize access ourselves via mutex above.
@@ -48,9 +62,8 @@ struct BacktraceState
             nullptr, /*threaded=*/0, OnBacktraceError, /*data=*/nullptr);
     }
 
-    // Intentional leak — destructor never runs so the state remains valid
-    // through process termination. Suppress with .lsan-suppressions when
-    // running under LSan / ASan if needed.
+    // The libbacktrace allocation is intentionally process-lifetime and is not
+    // released by this wrapper.
 };
 
 BacktraceState& GetState()
@@ -72,6 +85,7 @@ namespace {
     if (!mangled || mangled[0] == '\0')
         return {};
 
+#if defined(VIGIL_HAS_CXXABI)
     int status = 0;
     std::unique_ptr<char, decltype(&free)> demangled(
         abi::__cxa_demangle(mangled, nullptr, nullptr, &status), &free);
@@ -79,6 +93,9 @@ namespace {
     return (status == 0 && demangled)
         ? std::string(demangled.get())
         : std::string(mangled);
+#else
+    return std::string(mangled);
+#endif
 }
 
 } // namespace
@@ -110,8 +127,8 @@ int FullCallback(
     frame.fileName   = filename ? filename : "";
     frame.line       = lineno > 0 ? static_cast<std::uint32_t>(lineno) : 0u;
     frame.column     = 0u;
-    frame.isInlined = false; // Provisional — corrected in ResolveOne(): the last frame
-                             // for this PC is the physical one, the rest are inlined.
+    frame.isInlined  = false; // Provisional — corrected in ResolveOne(): the last frame
+                              // for this PC is the physical one, the rest are inlined.
 
     ctx->output->push_back(std::move(frame));
     return 0;
@@ -164,12 +181,13 @@ void ResolveOne(
     const void* const* addresses,
     std::size_t        count)
 {
+    std::vector<StackFrame> frames;
+    frames.reserve(count);
+
+#if defined(VIGIL_HAS_EXECINFO)
     char** syms = ::backtrace_symbols(
         const_cast<void* const*>(addresses),
         static_cast<int>(count));
-
-    std::vector<StackFrame> frames;
-    frames.reserve(count);
 
     for (std::size_t i = 0; i < count; ++i)
     {
@@ -182,6 +200,14 @@ void ResolveOne(
 
     if (syms)
         free(syms);
+#else
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        StackFrame f;
+        f.address = reinterpret_cast<std::uintptr_t>(addresses[i]);
+        frames.push_back(std::move(f));
+    }
+#endif
 
     return frames;
 }
@@ -192,36 +218,50 @@ void ResolveOne(
 // Public POSIX API
 //==============================================================================
 
-std::vector<StackFrame> CaptureFrames(unsigned framesToSkip, unsigned maxFrames)
+std::vector<StackFrame> CaptureFrames(
+    unsigned    framesToSkip,
+    unsigned    maxFrames,
+    const void* callerBoundary)
 {
-    constexpr unsigned kOwnFrames    = 1u; // CaptureFrames() itself adds one frame to skip
-    constexpr unsigned kAbsoluteMax  = 128u;
-
-    const unsigned skip = (framesToSkip <= std::numeric_limits<unsigned>::max() - kOwnFrames)
-                        ? framesToSkip + kOwnFrames
-                        : framesToSkip;
-
-    const unsigned totalToCapture = std::min(skip + maxFrames, kAbsoluteMax);
-
-    std::vector<void*> raw(totalToCapture);
-    const int captured = ::backtrace(raw.data(), static_cast<int>(raw.size()));
-
-    if (captured <= 0 || static_cast<unsigned>(captured) <= skip)
+#if defined(VIGIL_HAS_EXECINFO)
+    if (maxFrames == 0)
         return {};
 
-    const unsigned start = skip;
-    const unsigned end   = std::min(static_cast<unsigned>(captured), start + maxFrames);
+    // Fallback skip if callerBoundary is null or not found: CaptureFrames + public wrapper.
+    constexpr unsigned kFallbackSkip = 2u;
 
-    return ResolveAddresses(
-        const_cast<const void* const*>(raw.data() + start),
-        end - start);
+    const unsigned overhead = callerBoundary ? kInternalFrameMargin : kFallbackSkip;
+    const unsigned desired  = CaptureBudget(framesToSkip, maxFrames, overhead);
+
+    // Stack-allocated buffer bounded by kMaxCaptureDepth — avoids an extra heap allocation.
+    std::array<void*, kMaxCaptureDepth> raw{};
+    const int captured = ::backtrace(raw.data(), static_cast<int>(desired));
+
+    if (captured <= 0)
+        return {};
+
+    const AddressSlice visible = SliceFromBoundary(
+        raw.data(),
+        static_cast<std::size_t>(captured),
+        callerBoundary,
+        framesToSkip,
+        maxFrames,
+        CaptureOffset(framesToSkip, kFallbackSkip));
+
+    return ResolveAddresses(visible.data, visible.count);
+#else
+    (void)framesToSkip;
+    (void)maxFrames;
+    (void)callerBoundary;
+    return {};
+#endif
 }
 
 std::vector<StackFrame> ResolveAddresses(
     const void* const* addresses,
     std::size_t        count)
 {
-    if (count == 0)
+    if (!addresses || count == 0)
         return {};
 
     BacktraceState& bs = GetState();
@@ -245,3 +285,5 @@ std::vector<StackFrame> ResolveAddresses(
 }
 
 } // namespace vigil::detail
+
+#endif // !defined(_WIN32)

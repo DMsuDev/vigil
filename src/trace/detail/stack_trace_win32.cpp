@@ -8,6 +8,8 @@
 #include <Windows.h>
 #include <DbgHelp.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <mutex>
 
@@ -177,33 +179,47 @@ namespace {
 // Public Windows API
 //==============================================================================
 
-std::vector<StackFrame> CaptureFrames(unsigned framesToSkip, unsigned maxFrames)
+std::vector<StackFrame> CaptureFrames(
+    unsigned    framesToSkip,
+    unsigned    maxFrames,
+    const void* callerBoundary)
 {
-    constexpr unsigned kOwnFrames   = 1u;  // CaptureFrames() itself adds one frame to skip
-    constexpr unsigned kAbsoluteMax = 128u;
+    if (maxFrames == 0)
+        return {};
 
-    const unsigned skip = (framesToSkip <= std::numeric_limits<unsigned>::max() - kOwnFrames)
-                        ? framesToSkip + kOwnFrames
-                        : framesToSkip;
+    // Fallback skip if callerBoundary is null or not found: CaptureFrames + public wrapper.
+    constexpr unsigned kFallbackSkip = 2u;
 
-    const DWORD toCapture = static_cast<DWORD>(std::min(maxFrames, kAbsoluteMax)); // NOLINT(modernize-use-auto)
+    const unsigned overhead = callerBoundary ? kInternalFrameMargin : kFallbackSkip;
+    const unsigned desired  = CaptureBudget(framesToSkip, maxFrames, overhead);
 
-    // Store as const void* to avoid reinterpret_cast at the ResolveAddresses call site.
-    std::vector<const void*> raw(toCapture);
+    // Stack-allocated buffer bounded by kMaxCaptureDepth — avoids an extra heap allocation.
+    std::array<const void*, kMaxCaptureDepth> raw{};
     const USHORT captured = CaptureStackBackTrace(
-        static_cast<DWORD>(skip),
-        toCapture,
+        0,
+        static_cast<DWORD>(desired),
         const_cast<void**>(raw.data()),
         nullptr);
 
-    return ResolveAddresses(raw.data(), static_cast<std::size_t>(captured));
+    if (captured == 0)
+        return {};
+
+    const AddressSlice visible = SliceFromBoundary(
+        raw.data(),
+        static_cast<std::size_t>(captured),
+        callerBoundary,
+        framesToSkip,
+        maxFrames,
+        CaptureOffset(framesToSkip, kFallbackSkip));
+
+    return ResolveAddresses(visible.data, visible.count);
 }
 
 std::vector<StackFrame> ResolveAddresses(
     const void* const* addresses,
     std::size_t        count)
 {
-    if (count == 0)
+    if (!addresses || count == 0)
         return {};
 
     EnsureDbgHelpReady();
