@@ -107,8 +107,8 @@ struct CrashState
 // Function-local initialization keeps allocation exceptions on an ordinary call stack.
 CrashState& State()
 {
-    static CrashState& state = *new CrashState;
-    return state;
+    static CrashState* state = new CrashState;
+    return *state;
 }
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
