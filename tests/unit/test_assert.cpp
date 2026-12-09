@@ -12,7 +12,11 @@
 #include "vigil/assert.h"
 #include "vigil/logging/log_system.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
+
+#include <string_view>
 
 namespace {
 
@@ -26,7 +30,7 @@ bool Counted(int& counter, bool result)
 } // namespace
 
 // =============================================================================
-// Evaluation rules (all builds)
+// Evaluation rules & source location (all builds)
 // =============================================================================
 
 TEST(AssertTest, VerifyAlwaysEvaluatesItsExpression)
@@ -55,9 +59,9 @@ TEST(AssertTest, AssertEvaluatesItsExpressionOnlyWhenEnabled)
 
 TEST(AssertTest, PassingAssertionsDoNothing)
 {
-    [[maybe_unused]] int     value = 42;
-    [[maybe_unused]] int*    ptr   = &value;
-    [[maybe_unused]] double  ratio = 0.5;
+    [[maybe_unused]] int    value = 42;
+    [[maybe_unused]] int*   ptr   = &value;
+    [[maybe_unused]] double ratio = 0.5;
 
     VIGIL_ASSERT(value == 42);
     VIGIL_ASSERT_MSG(value > 0, "value was {}", value);
@@ -70,6 +74,23 @@ TEST(AssertTest, PassingAssertionsDoNothing)
     VIGIL_ASSERT_IN_RANGE(-5,   -10, -1);   // negative ranges
 
     SUCCEED();
+}
+
+TEST(SourceLocationTest, AccessorsExposeTheCapturedLocation)
+{
+    const vigil::SourceLocation location = VIGIL_CURRENT_LOC();
+
+    const std::string_view fileName{location.file_name()};
+    EXPECT_EQ(fileName.substr(fileName.find_last_of("/\\") + 1), "test_assert.cpp");
+    EXPECT_GT(location.line(), 0u);
+    EXPECT_NE(std::string_view{location.function_name()}.find("AccessorsExpose"),
+              std::string_view::npos);
+
+    constexpr vigil::SourceLocation empty{};
+    EXPECT_EQ(std::string_view{empty.file_name()}, "");
+    EXPECT_EQ(empty.line(), 0u);
+    EXPECT_EQ(empty.column(), 0u);
+    EXPECT_EQ(std::string_view{empty.function_name()}, "");
 }
 
 // =============================================================================
@@ -137,6 +158,28 @@ TEST(AssertDeathTest, FailureReportDescribesTheProblem)
     EXPECT_ASSERT_DEATH("out of range",     VIGIL_ASSERT_IN_RANGE(150, 0, 100));
     EXPECT_ASSERT_DEATH("150",              VIGIL_ASSERT_IN_RANGE(150, 0, 100));
     EXPECT_ASSERT_DEATH("Unreachable",      VIGIL_UNREACHABLE_ASSERT());
+}
+
+TEST(AssertDeathTest, FailureReportsUseAnInitializedLogger)
+{
+    const auto logPath = vigil::test::InLogDir("assert_initialized_logger.log");
+
+    // 1. Assertion without a custom message writes to the active file sink.
+    EXPECT_ASSERT_DEATH(
+        ".*",
+        vigil::test::ScopedRegistry registry(
+            vigil::test::TestConfig("assert_logger").File("assert_initialized_logger.log"));
+        VIGIL_ASSERT(false));
+    EXPECT_NE(vigil::test::ReadFile(logPath).find("Assertion failed"), std::string::npos);
+
+    // 2. Assertion with a formatted message includes the custom text in the log file.
+    EXPECT_ASSERT_DEATH(
+        ".*",
+        vigil::test::ScopedRegistry registry(
+            vigil::test::TestConfig("assert_logger_msg").File("assert_initialized_logger.log"));
+        VIGIL_ASSERT_MSG(false, "initialized logger message"));
+    EXPECT_NE(vigil::test::ReadFile(logPath).find("initialized logger message"),
+              std::string::npos);
 }
 
 TEST(AssertDeathTest, UsingTheLoggerBeforeInitIsReportedAsMisuse)

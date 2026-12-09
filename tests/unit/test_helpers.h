@@ -32,7 +32,7 @@
 
 namespace vigil::test {
 
-inline const std::filesystem::path kLogDir = "test_logs";
+inline constexpr char kLogDir[] = "test_logs";
 
 class LogDirEnvironment : public ::testing::Environment {
 public:
@@ -43,11 +43,6 @@ public:
         std::filesystem::create_directories(kLogDir, ec);
     }
 };
-
-// Registered at static-init time; `kLogDir` being inline keeps this a single
-// definition across every test translation unit.
-inline ::testing::Environment* const g_LogDirEnvironment =
-    ::testing::AddGlobalTestEnvironment(new LogDirEnvironment);
 
 /// @brief Log file name unique to the running test (e.g. "LogSystemTest_Foo.log").
 inline std::filesystem::path UniqueLogPath()
@@ -61,7 +56,7 @@ inline std::filesystem::path UniqueLogPath()
 /// @brief Relative paths live under kLogDir; absolute paths are kept as they are.
 inline std::filesystem::path InLogDir(const std::filesystem::path& path)
 {
-    return path.is_absolute() ? path : kLogDir / path;
+    return path.is_absolute() ? path : std::filesystem::path{kLogDir} / path;
 }
 
 /// @brief Whole content of @p path, or an empty string if it cannot be opened.

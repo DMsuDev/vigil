@@ -49,16 +49,6 @@ public:
         m_Callback = std::move(callback);
     }
 
-    /**
-     * @brief Returns true if a callback is currently registered.
-     * @note Thread-safe: acquires the sink's internal mutex before checking the callback.
-     */
-    [[nodiscard]] bool HasCallback() noexcept
-    {
-        std::scoped_lock lock(mutex_);
-        return static_cast<bool>(m_Callback);
-    }
-
 protected:
     /**
      * @brief Invoked by spdlog for every log message that passes the sink's level filter.

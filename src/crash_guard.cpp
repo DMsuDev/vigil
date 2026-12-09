@@ -53,12 +53,16 @@ namespace fs = std::filesystem;
 
 namespace Constants {
     constexpr unsigned MaxFrames       = 64;
-    constexpr unsigned DeadlineSeconds = 3;
     constexpr unsigned InternalFrames  = 2;   // CaptureFrames() + SignalCrash()
     constexpr std::size_t ReasonBuffer = 512;
 
+#if !defined(VIGIL_PLATFORM_WEB)
+    constexpr unsigned DeadlineSeconds = 3;
+#endif
+
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    constexpr DWORD ThreadNameException = 0x406D1388;
+    constexpr DWORD ThreadNameException = 0x406D1388; // MSVC SetThreadName ('MCA' | 0x40000000)
+    constexpr DWORD CxxExceptionCode    = 0xE06D7363; // MSVC C++ exception ('msc' | 0xE0000000)
     constexpr ULONG StackGuaranteeBytes = 64 * 1024;
 #elif !defined(VIGIL_PLATFORM_WEB)
     constexpr std::size_t AltStackSize  = 64 * 1024;
@@ -100,7 +104,12 @@ struct CrashState
 };
 
 // Intentionally leaked: a crash during static destruction must still find it alive.
-CrashState& g_State = *new CrashState;
+// Function-local initialization keeps allocation exceptions on an ordinary call stack.
+CrashState& State()
+{
+    static CrashState* state = new CrashState;
+    return *state;
+}
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
 thread_local char g_AltStackBuffer[Constants::AltStackSize];
@@ -112,6 +121,9 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
 
 [[noreturn]] void HardExit() noexcept
 {
+    // Flush code coverage data before aborting
+    VIGIL_FLUSH_COVERAGE();
+
 #if defined(VIGIL_PLATFORM_WINDOWS)
     TerminateProcess(GetCurrentProcess(), EXIT_FAILURE);
     std::abort();
@@ -139,17 +151,18 @@ thread_local char g_AltStackBuffer[Constants::AltStackSize];
 #endif
 }
 
-// Captures the raw stack into g_State.frames, dropping the innermost @p skip
+// Captures the raw stack into State().frames, dropping the innermost @p skip
 // frames (this function included). Returns the number of frames kept.
 VIGIL_NOINLINE unsigned CaptureFrames(unsigned skip) noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    return CaptureStackBackTrace(skip, Constants::MaxFrames, g_State.frames, nullptr);
+    return CaptureStackBackTrace(skip, Constants::MaxFrames, State().frames, nullptr);
 #elif defined(VIGIL_PLATFORM_WEB)
     (void)skip;
     return 0;
 #else
-    const int captured = backtrace(g_State.frames, static_cast<int>(Constants::MaxFrames));
+    auto& state = State();
+    const int captured = backtrace(state.frames, static_cast<int>(Constants::MaxFrames));
     if (captured <= 0)
         return 0;
 
@@ -160,7 +173,7 @@ VIGIL_NOINLINE unsigned CaptureFrames(unsigned skip) noexcept
         return count;
 
     count -= skip;
-    std::memmove(g_State.frames, g_State.frames + skip, count * sizeof(void*));
+    std::memmove(state.frames, state.frames + skip, count * sizeof(void*));
     return count;
 #endif
 }
@@ -181,27 +194,27 @@ unsigned long ProcessId() noexcept
 void WakeWatchdog() noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    if (!SetEvent(g_State.wake)) HardExit();
+    if (!SetEvent(State().wake)) HardExit();
 #elif defined(VIGIL_PLATFORM_MACOS)
-    if (sem_post(g_State.wake) != 0) HardExit();
+    if (sem_post(State().wake) != 0) HardExit();
 #else
-    if (sem_post(&g_State.wake) != 0) HardExit();
+    if (sem_post(&State().wake) != 0) HardExit();
 #endif
 }
 
 void WaitForCrash() noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    if (WaitForSingleObject(g_State.wake, INFINITE) != WAIT_OBJECT_0) HardExit();
+    if (WaitForSingleObject(State().wake, INFINITE) != WAIT_OBJECT_0) HardExit();
 #elif defined(VIGIL_PLATFORM_MACOS)
     int result;
-    do { result = sem_wait(g_State.wake); }
+    do { result = sem_wait(State().wake); }
     while (result == -1 && errno == EINTR);
 
     if (result == -1) HardExit();
 #else
     int result;
-    do { result = sem_wait(&g_State.wake); }
+    do { result = sem_wait(&State().wake); }
     while (result == -1 && errno == EINTR);
 
     if (result == -1) HardExit();
@@ -264,18 +277,24 @@ std::string CaptureTrace()
 {
     // This acquire load pairs with the release store in SignalCrash(), so the
     // frames and the reason are fully visible after it.
-    const unsigned count = g_State.frameCount.load(std::memory_order_acquire);
+    const unsigned count = State().frameCount.load(std::memory_order_acquire);
     if (count == 0)
         return {};
 
     try {
-        return StackTrace::Format(StackTrace::CaptureFromAddresses(g_State.frames, count));
+        return StackTrace::Format(StackTrace::CaptureFromAddresses(State().frames, count));
     } catch (...) {
         return "[vigil] Stack trace symbolication failed.";
     }
 }
 
-std::string FormatUtc(const char* format)
+enum class UtcFormat
+{
+    FileName,
+    Report
+};
+
+std::string FormatUtc(UtcFormat format)
 {
     const std::time_t now = std::time(nullptr);
     std::tm           utc{};
@@ -287,7 +306,10 @@ std::string FormatUtc(const char* format)
 #endif
 
     char buffer[64];
-    return std::strftime(buffer, sizeof(buffer), format, &utc) ? buffer : "unknown";
+    const std::size_t written = (format == UtcFormat::FileName)
+        ? std::strftime(buffer, sizeof(buffer), "%Y%m%d_%H%M%S", &utc)
+        : std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &utc);
+    return written != 0 ? buffer : "unknown";
 }
 
 // Writes the report to the first candidate directory that accepts it.
@@ -296,10 +318,10 @@ std::string WriteReport(const char* reason, const std::string& trace)
 {
     try
     {
-        const std::string name = "crash_" + FormatUtc("%Y%m%d_%H%M%S")
+        const std::string name = "crash_" + FormatUtc(UtcFormat::FileName)
                                + "_" + std::to_string(ProcessId()) + ".txt";
 
-        for (const fs::path& dir : g_State.reportDirs)
+        for (const fs::path& dir : State().reportDirs)
         {
             std::error_code ec;
             fs::create_directories(dir, ec);
@@ -310,7 +332,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
                 continue;
 
             file << "Vigil crash report\n"
-                 << "Time:    " << FormatUtc("%Y-%m-%d %H:%M:%S") << " UTC\n"
+                 << "Time:    " << FormatUtc(UtcFormat::Report) << " UTC\n"
                  << "Process: " << ProcessId() << "\n\n"
                  << "Reason:\n" << reason << "\n\n"
                  << "Stack trace:\n" << (trace.empty() ? "Not available." : trace) << '\n';
@@ -329,7 +351,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
 [[noreturn]] VIGIL_NOINLINE void Report()
 {
     const std::string trace  = CaptureTrace();
-    const char*       reason = g_State.reason.load(std::memory_order_relaxed);
+    const char*       reason = State().reason.load(std::memory_order_relaxed);
 
     // 1. Report file: independent of Vigil's logging locks, so it persists the crash even
     //    when the faulting thread died holding LogSystem or sink locks.
@@ -346,7 +368,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
 
     // 3. User callback: arbitrary code that may block, allocate, or crash. It runs last so
     //    it can never prevent the steps above.
-    if (g_State.callback)
+    if (State().callback)
     {
         const CrashInfo info{
             reason,
@@ -354,7 +376,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
             path.empty()  ? nullptr : path.c_str()
         };
 
-        try { g_State.callback(info); } catch (...) {}
+        try { State().callback(info); } catch (...) {}
     }
 
     std::fflush(nullptr);
@@ -381,22 +403,22 @@ std::string WriteReport(const char* reason, const std::string& trace)
 {
     // Only the first crash is reported; the deadline timer covers a crash
     // inside the watchdog itself.
-    if (g_State.claimed.exchange(true, std::memory_order_acq_rel))
+    if (State().claimed.exchange(true, std::memory_order_acq_rel))
         Park();
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
     // fork() does not copy threads: a child that crashes has no watchdog and
     // would park forever, so end it right away.
-    if (getpid() != g_State.ownerPid)
+    if (getpid() != State().ownerPid)
         HardExit();
 #endif
 
-    g_State.reason.store(reason, std::memory_order_relaxed);
+    State().reason.store(reason, std::memory_order_relaxed);
 
     const unsigned count = captureFrames
         ? CaptureFrames(Constants::InternalFrames + handlerFrames)
         : 0;
-    g_State.frameCount.store(count, std::memory_order_release);
+    State().frameCount.store(count, std::memory_order_release);
 
 #if defined(VIGIL_PLATFORM_WEB)
     Report();
@@ -413,7 +435,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
     WaitForCrash();
 
     // The deadline guards against hangs; a developer with a debugger needs time to inspect.
-    if (!g_State.debuggerAtInstall)
+    if (!State().debuggerAtInstall)
         ArmDeadline();
 
     Report();
@@ -422,8 +444,8 @@ std::string WriteReport(const char* reason, const std::string& trace)
 void StartWatchdog()
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
-    g_State.wake = CreateEventA(nullptr, /*bManualReset=*/TRUE, /*bInitialState=*/FALSE, nullptr);
-    if (!g_State.wake) HardExit();
+    State().wake = CreateEventA(nullptr, /*bManualReset=*/TRUE, /*bInitialState=*/FALSE, nullptr);
+    if (!State().wake) HardExit();
 #elif defined(VIGIL_PLATFORM_MACOS)
     const std::string name = "/vigil_crash_" + std::to_string(ProcessId());
 
@@ -432,13 +454,13 @@ void StartWatchdog()
     if (sem_unlink(name.c_str()) != 0 && errno != ENOENT)
         HardExit();
 
-    g_State.wake = sem_open(name.c_str(), O_CREAT | O_EXCL, 0600, 0);
-    if (g_State.wake == SEM_FAILED) HardExit();
+    State().wake = sem_open(name.c_str(), O_CREAT | O_EXCL, 0600, 0);
+    if (State().wake == SEM_FAILED) HardExit();
 
     if (sem_unlink(name.c_str()) != 0)
         HardExit();
 #else
-    if (sem_init(&g_State.wake, /*pshared=*/0, /*value=*/0) != 0) HardExit();
+    if (sem_init(&State().wake, /*pshared=*/0, /*value=*/0) != 0) HardExit();
 #endif
 
     std::thread(WatchdogMain).detach();
@@ -551,6 +573,7 @@ const char* DescribeException(DWORD code) noexcept
         case EXCEPTION_ARRAY_BOUNDS_EXCEEDED: return "Array bounds exceeded";
         case EXCEPTION_DATATYPE_MISALIGNMENT: return "Datatype misalignment";
         case EXCEPTION_BREAKPOINT:            return "Breakpoint";
+        case Constants::CxxExceptionCode:     return "Unhandled C++ exception (std::terminate)";
         default:                              return "Unknown structured exception (SEH)";
     }
 }
@@ -671,15 +694,16 @@ std::vector<fs::path> ResolveReportDirs(const fs::path& preferred)
 
 void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirectory)
 {
-    if (g_State.installed.exchange(true, std::memory_order_acq_rel))
+    auto& state = State();
+    if (state.installed.exchange(true, std::memory_order_acq_rel))
         return;
 
-    g_State.callback          = std::move(callback);
-    g_State.reportDirs        = ResolveReportDirs(reportDirectory);
-    g_State.debuggerAtInstall = detail::IsDebuggerAttached();
+    state.callback          = std::move(callback);
+    state.reportDirs        = ResolveReportDirs(reportDirectory);
+    state.debuggerAtInstall = detail::IsDebuggerAttached();
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
-    g_State.ownerPid = getpid();
+    state.ownerPid = getpid();
 #endif
 
 #if !defined(VIGIL_PLATFORM_WEB)
@@ -694,7 +718,7 @@ void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirecto
 
 void CrashHandler::InstallThreadAltStack() noexcept
 {
-    if (!g_State.installed.load(std::memory_order_acquire))
+    if (!State().installed.load(std::memory_order_acquire))
         return;
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
@@ -712,7 +736,7 @@ void CrashHandler::InstallThreadAltStack() noexcept
 
 bool CrashHandler::IsInstalled() noexcept
 {
-    return g_State.installed.load(std::memory_order_acquire);
+    return State().installed.load(std::memory_order_acquire);
 }
 
 } // namespace vigil

@@ -9,6 +9,7 @@ on:
       - "tests/**"
       - "cmake/**"
       - "CMakeLists.txt"
+      - "CMakePresets.json"
       - ".github/workflows/sanitizers.yml"
 
   pull_request:
@@ -19,6 +20,7 @@ on:
       - "tests/**"
       - "cmake/**"
       - "CMakeLists.txt"
+      - "CMakePresets.json"
       - ".github/workflows/sanitizers.yml"
 
   workflow_dispatch:
@@ -47,16 +49,17 @@ jobs:
             cc: clang
             cxx: clang++
             flags: "-DVIGIL_ENABLE_ASAN=ON -DVIGIL_ENABLE_TSAN=OFF"
-            env:
-              ASAN_OPTIONS: "detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1"
-              UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+            asan_options: "detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1"
+            ubsan_options: "print_stacktrace=1:halt_on_error=1"
+            tsan_options: ""
 
           - name: "TSan (Linux Clang)"
             cc: clang
             cxx: clang++
             flags: "-DVIGIL_ENABLE_ASAN=OFF -DVIGIL_ENABLE_TSAN=ON"
-            env:
-              TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+            asan_options: ""
+            ubsan_options: ""
+            tsan_options: "halt_on_error=1:second_deadlock_stack=1"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,7 +83,10 @@ jobs:
         run: cmake --build "${BUILD_DIR}" --parallel
 
       - name: Run unit tests
-        env: ${{ matrix.env }}
+        env:
+          ASAN_OPTIONS: ${{ matrix.asan_options }}
+          UBSAN_OPTIONS: ${{ matrix.ubsan_options }}
+          TSAN_OPTIONS: ${{ matrix.tsan_options }}
         run: |
           ctest \
             --test-dir "${BUILD_DIR}" \

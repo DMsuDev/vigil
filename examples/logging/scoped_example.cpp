@@ -17,6 +17,8 @@
 #include <string>
 #include <thread>
 
+#if defined(VIGIL_ENABLE_SCOPED_LOG)
+
 // Scoped logging: automatic entry/exit messages with elapsed time.
 // Requires VIGIL_ENABLE_SCOPED_LOG.
 
@@ -167,6 +169,8 @@ static void Demo_ShutdownFallback()
         // The exit message below goes to stderr, so the timing is never lost.
     }
 }
+
+#endif // defined(VIGIL_ENABLE_SCOPED_LOG)
 
 // ============================================================================
 // Entry point

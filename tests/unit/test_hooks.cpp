@@ -280,6 +280,33 @@ TEST(HooksTest, SetHooksRegistersEverythingAndClearHooksRemovesEverything)
 }
 
 // =============================================================================
+// Pre-init & empty hook edge cases
+// =============================================================================
+
+TEST(HooksTest, HookRegistrationBeforeInitAndEmptyUpdatesAreNoOps)
+{
+    LogSystem::Shutdown();
+    ASSERT_FALSE(LogSystem::IsInitialized());
+
+    // All hook setters must silently ignore calls before Init().
+    EXPECT_NO_THROW({
+        LogSystem::SetHooks(LogHooks{});
+        LogSystem::SetOnMessage([](const LogMessageEvent&) {});
+        LogSystem::SetOnLevelChange([](const LevelChangeEvent&) {});
+        LogSystem::SetOnFlush([](const FlushEvent&) {});
+        LogSystem::SetOnShutdown([] {});
+        LogSystem::ClearHooks();
+    });
+
+    // Clearing or setting empty hooks when no MessageSink exists is also a no-op.
+    ScopedRegistry registry;
+    EXPECT_NO_THROW({
+        LogSystem::ClearHooks();
+        LogSystem::SetHooks(LogHooks{});
+    });
+}
+
+// =============================================================================
 // Reentrancy: a hook calling back into LogSystem
 // =============================================================================
 

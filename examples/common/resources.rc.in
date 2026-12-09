@@ -1,0 +1,50 @@
+// -----------------------------------------------------------------------------
+//   _    __ __ _____ ___ __
+//  | |  / /  _/ ____/  _/ /
+//  | | / // // / __ / // /     Logging and Diagnostics for C++
+//  | |/ // // /_/ // // /___   https://github.com/DMsuDev/vigil
+//  |___/___/\____/___/_____/
+//
+//  Copyright (c) 2026 @DMsuDev. Licensed under the MIT License.
+//  See LICENSE file in the project root for full license text.
+// -----------------------------------------------------------------------------
+
+#include <windows.h>
+#include "vigil/version.h"
+
+// Primary application icon (lowest resource ID is used by Windows Explorer)
+101 ICON "@VIGIL_ICON_PATH@"
+
+// Executable version metadata
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     VIGIL_VERSION_MAJOR,VIGIL_VERSION_MINOR,VIGIL_VERSION_PATCH,0
+PRODUCTVERSION  VIGIL_VERSION_MAJOR,VIGIL_VERSION_MINOR,VIGIL_VERSION_PATCH,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+FILEFLAGS       VS_FF_DEBUG
+#else
+FILEFLAGS       0x0L
+#endif
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0" // English (US) - Unicode
+        BEGIN
+            VALUE "CompanyName",      "DMsuDev"
+            VALUE "FileDescription",  "Vigil Example (@target_name@)"
+            VALUE "FileVersion",      VIGIL_VERSION_FULL
+            VALUE "InternalName",     "@target_name@"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 @DMsuDev. MIT License."
+            VALUE "OriginalFilename", "@target_name@.exe"
+            VALUE "ProductName",      "Vigil Diagnostics Library"
+            VALUE "ProductVersion",   VIGIL_VERSION_FULL
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

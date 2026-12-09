@@ -261,8 +261,11 @@ endfunction()
 # ------------------------------------------------------------------------------
 # vigil_disable_third_party_warnings(target)
 #
-# Silences all warnings for a third-party target so it is compiled
-# independently from Vigil's warning policy. Pass the real target name
+# Silences diagnostics from a third-party target without overriding its own
+# compiler flags. Marks its headers as SYSTEM and disables Vigil's
+# warning-as-error and Clang-Tidy policies for it.
+#
+# Safe to call on INTERFACE and IMPORTED targets. Pass a real target name
 # (e.g. "fmt"), not an alias such as "fmt::fmt".
 # ------------------------------------------------------------------------------
 
@@ -271,17 +274,26 @@ function(vigil_disable_third_party_warnings target)
     message(FATAL_ERROR "vigil_disable_third_party_warnings: target '${target}' does not exist.")
   endif()
 
-  # Imported targets are prebuilt; there is nothing to compile.
   get_target_property(_imported "${target}" IMPORTED)
-  if(_imported)
+  get_target_property(_type "${target}" TYPE)
+
+  # Ensure third-party headers are treated as system headers so compiler
+  # warnings and clang-tidy ignore diagnostics originating inside them.
+  get_target_property(_inc_dirs "${target}" INTERFACE_INCLUDE_DIRECTORIES)
+  if(_inc_dirs)
+    set_target_properties("${target}" PROPERTIES
+      INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_inc_dirs}"
+    )
+  endif()
+
+  # Imported and INTERFACE targets do not compile source files directly.
+  if(_imported OR _type STREQUAL "INTERFACE_LIBRARY")
     return()
   endif()
 
-  set_target_properties("${target}" PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
-
-  target_compile_options("${target}" PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>
-    $<$<CXX_COMPILER_ID:MSVC>:/W0>
+  set_target_properties("${target}" PROPERTIES
+    COMPILE_WARNING_AS_ERROR OFF
+    CXX_CLANG_TIDY ""
   )
 endfunction()
 
@@ -331,6 +343,103 @@ function(vigil_strip_dead_code target)
 endfunction()
 
 # ------------------------------------------------------------------------------
+# vigil_configure_clang_tidy()
+#
+# Locates and validates the clang-tidy executable when VIGIL_ENABLE_CLANG_TIDY
+# is active. Stores the configured invocation in VIGIL_CLANG_TIDY_COMMAND
+# without touching CMAKE_CXX_CLANG_TIDY so third-party targets remain unaffected.
+#
+# Call in the root CMakeLists.txt before adding subdirectories.
+# ------------------------------------------------------------------------------
+
+function(vigil_configure_clang_tidy)
+  if(NOT VIGIL_ENABLE_CLANG_TIDY)
+    unset(VIGIL_CLANG_TIDY_COMMAND CACHE)
+    return()
+  endif()
+
+  if(NOT PROJECT_IS_TOP_LEVEL)
+    message(WARNING
+      "[Vigil] VIGIL_ENABLE_CLANG_TIDY is ignored when Vigil is built as a subproject.")
+    return()
+  endif()
+
+  if(NOT CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    message(FATAL_ERROR
+      "[Vigil] VIGIL_ENABLE_CLANG_TIDY requires a Ninja or Makefile generator "
+      "(got '${CMAKE_GENERATOR}').")
+  endif()
+
+  find_program(VIGIL_CLANG_TIDY_EXECUTABLE
+    NAMES clang-tidy
+    DOC   "Path to clang-tidy executable"
+  )
+
+  if(NOT VIGIL_CLANG_TIDY_EXECUTABLE)
+    message(FATAL_ERROR
+      "[Vigil] VIGIL_ENABLE_CLANG_TIDY=ON, but 'clang-tidy' was not found in PATH.")
+  endif()
+
+  # Verify that the .clang-tidy configuration file is valid before building.
+  if(EXISTS "${VIGIL_BASE_FOLDER}/.clang-tidy")
+    execute_process(
+      COMMAND "${VIGIL_CLANG_TIDY_EXECUTABLE}" --verify-config
+      WORKING_DIRECTORY "${VIGIL_BASE_FOLDER}"
+      RESULT_VARIABLE _verify_res
+      OUTPUT_QUIET
+      ERROR_VARIABLE _verify_err
+    )
+    if(NOT _verify_res EQUAL 0)
+      message(FATAL_ERROR
+        "[Vigil] Invalid .clang-tidy configuration:\n${_verify_err}")
+    endif()
+  endif()
+
+  set(_cmd
+    "${VIGIL_CLANG_TIDY_EXECUTABLE}"
+    "--config-file=${VIGIL_BASE_FOLDER}/.clang-tidy"
+  )
+
+  if(MSVC)
+    # clang-tidy does not reliably infer MSVC's exception mode from /EHsc.
+    list(APPEND _cmd "--extra-arg=/EHsc")
+  endif()
+
+  set(VIGIL_CLANG_TIDY_COMMAND "${_cmd}" CACHE INTERNAL
+    "Configured clang-tidy command line for Vigil targets.")
+
+  message(STATUS "Vigil: clang-tidy enabled: ${VIGIL_CLANG_TIDY_EXECUTABLE}")
+endfunction()
+
+# ------------------------------------------------------------------------------
+# vigil_enable_clang_tidy(target)
+#
+# Safe to call on INTERFACE targets (no-op) and third-party targets (ignored
+# unless explicitly invoked).
+# ------------------------------------------------------------------------------
+
+function(vigil_enable_clang_tidy target)
+  if(NOT TARGET "${target}")
+    message(FATAL_ERROR "vigil_enable_clang_tidy: target '${target}' does not exist.")
+  endif()
+
+  if(NOT VIGIL_ENABLE_CLANG_TIDY OR NOT DEFINED VIGIL_CLANG_TIDY_COMMAND)
+    return()
+  endif()
+
+  # INTERFACE targets have no translation units to analyze.
+  get_target_property(_type "${target}" TYPE)
+  if(_type STREQUAL "INTERFACE_LIBRARY")
+    return()
+  endif()
+
+  set_target_properties("${target}" PROPERTIES
+    CXX_CLANG_TIDY "${VIGIL_CLANG_TIDY_COMMAND}"
+  )
+endfunction()
+
+
+# ------------------------------------------------------------------------------
 # vigil_enable_coverage(target)
 #
 # Enables code coverage instrumentation for a target when
@@ -357,6 +466,16 @@ function(vigil_enable_coverage target)
   endif()
 
   _vigil_target_scope("${target}" _scope)
+  get_target_property(_type "${target}" TYPE)
+
+  # Static libraries leave coverage runtime linkage to their consumers.
+  if(_type STREQUAL "STATIC_LIBRARY")
+    set(_link_scope PUBLIC)
+  else()
+    set(_link_scope "${_scope}")
+  endif()
+
+  target_compile_definitions("${target}" ${_scope} VIGIL_ENABLE_COVERAGE)
 
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options("${target}" ${_scope}
@@ -364,7 +483,7 @@ function(vigil_enable_coverage target)
       -fprofile-update=atomic
       -O0
     )
-    target_link_options("${target}" ${_scope} --coverage)
+    target_link_options("${target}" ${_link_scope} --coverage)
 
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
     target_compile_options("${target}" ${_scope}
@@ -372,7 +491,7 @@ function(vigil_enable_coverage target)
       -fcoverage-mapping
       -O0
     )
-    target_link_options("${target}" ${_scope} -fprofile-instr-generate)
+    target_link_options("${target}" ${_link_scope} -fprofile-instr-generate)
 
   else()
     message(FATAL_ERROR
@@ -380,47 +499,259 @@ function(vigil_enable_coverage target)
       "does not support code coverage instrumentation."
     )
   endif()
+
+  if(NOT _VIGIL_COVERAGE_LOGGED)
+    set(_VIGIL_COVERAGE_LOGGED TRUE CACHE INTERNAL "")
+    message(STATUS "Vigil: Code coverage instrumentation enabled (${CMAKE_CXX_COMPILER_ID})")
+  endif()
 endfunction()
 
 # ------------------------------------------------------------------------------
-# vigil_enable_sanitizers(target)
+# vigil_configure_coverage_target()
 #
-# Enables runtime sanitizer instrumentation (ASan+UBSan or TSan) for a target
-# when VIGIL_ENABLE_ASAN or VIGIL_ENABLE_TSAN is enabled.
+# Registers a custom 'coverage' target using the active toolchain's native
+# coverage tools:
+#   - Clang / AppleClang: llvm-profdata + llvm-cov
+#   - GCC:                lcov + genhtml
+#
+# Call in the root CMakeLists.txt after all test targets are registered.
+# ------------------------------------------------------------------------------
+
+function(vigil_configure_coverage_target)
+  if(NOT VIGIL_ENABLE_COVERAGE OR NOT PROJECT_IS_TOP_LEVEL)
+    return()
+  endif()
+
+  if(EMSCRIPTEN)
+    return()
+  endif()
+
+  file(TO_CMAKE_PATH "${PROJECT_BINARY_DIR}" _bin_dir)
+  set(_report_dir "${_bin_dir}/coverage-report")
+
+  # ----------------------------------------------------------------------------
+  # Backend 1: Clang / AppleClang (llvm-profdata + llvm-cov)
+  # ----------------------------------------------------------------------------
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
+    find_program(VIGIL_LLVM_PROFDATA_EXECUTABLE
+      NAMES llvm-profdata
+      DOC   "Path to llvm-profdata executable"
+    )
+
+    find_program(VIGIL_LLVM_COV_EXECUTABLE
+      NAMES llvm-cov
+      DOC   "Path to llvm-cov executable"
+    )
+
+    if(NOT VIGIL_LLVM_PROFDATA_EXECUTABLE OR NOT VIGIL_LLVM_COV_EXECUTABLE)
+      message(WARNING
+        "[Vigil] VIGIL_ENABLE_COVERAGE=ON, but 'llvm-profdata' or 'llvm-cov' was not found in PATH. "
+        "The 'coverage' target will not be generated.")
+      return()
+    endif()
+
+    if(NOT TARGET vigil_tests)
+      return()
+    endif()
+
+    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/src"     _src_dir)
+    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/include" _inc_dir)
+
+    set(_prof_dir      "${_bin_dir}/profiles")
+    set(_profdata      "${_bin_dir}/default.profdata")
+    set(_run_cov_cmake "${_bin_dir}/CMakeFiles/vigil_run_llvm_cov.cmake")
+
+    # Write a helper script in the build tree to merge raw profiles, collect any
+    # crash-test executables built by CTest, and invoke llvm-cov report/show.
+    file(WRITE "${_run_cov_cmake}"
+      "file(GLOB _profiles \"\${PROF_DIR}/*.profraw\")\n"
+      "if(NOT _profiles)\n"
+      "  message(FATAL_ERROR \"[Vigil] No .profraw files found in '\${PROF_DIR}'.\")\n"
+      "endif()\n"
+      "execute_process(\n"
+      "  COMMAND \"\${LLVM_PROFDATA}\" merge -sparse \${_profiles} -o \"\${PROFDATA}\"\n"
+      "  RESULT_VARIABLE _merge_res\n"
+      ")\n"
+      "if(NOT _merge_res EQUAL 0)\n"
+      "  message(FATAL_ERROR \"[Vigil] llvm-profdata merge failed (exit code \${_merge_res}).\")\n"
+      "endif()\n"
+      "set(_objects \"\${TEST_BIN}\")\n"
+      "if(SHARED_LIB AND EXISTS \"\${SHARED_LIB}\")\n"
+      "  list(APPEND _objects -object \"\${SHARED_LIB}\")\n"
+      "endif()\n"
+      "file(GLOB_RECURSE _crash_bins \"\${BIN_DIR}/tests/crash/*/vigil_crash_test*\")\n"
+      "foreach(_bin IN LISTS _crash_bins)\n"
+      "  if(NOT _bin MATCHES \"\\\\.(pdb|ilk|exp|lib|o|obj|dSYM)$\")\n"
+      "    list(APPEND _objects -object \"\${_bin}\")\n"
+      "  endif()\n"
+      "endforeach()\n"
+      "execute_process(\n"
+      "  COMMAND \"\${LLVM_COV}\" report \${_objects}\n"
+      "          \"-instr-profile=\${PROFDATA}\"\n"
+      "          \"${_src_dir}\"\n"
+      "          \"${_inc_dir}\"\n"
+      "  RESULT_VARIABLE _report_res\n"
+      ")\n"
+      "if(NOT _report_res EQUAL 0)\n"
+      "  message(FATAL_ERROR \"[Vigil] llvm-cov report failed (exit code \${_report_res}).\")\n"
+      "endif()\n"
+      "execute_process(\n"
+      "  COMMAND \"\${LLVM_COV}\" show \${_objects}\n"
+      "          \"-instr-profile=\${PROFDATA}\"\n"
+      "          \"-show-line-counts-or-regions\"\n"
+      "          \"-format=html\"\n"
+      "          \"-output-dir=\${REPORT_DIR}\"\n"
+      "          \"${_src_dir}\"\n"
+      "          \"${_inc_dir}\"\n"
+      "  RESULT_VARIABLE _show_res\n"
+      ")\n"
+      "if(NOT _show_res EQUAL 0)\n"
+      "  message(FATAL_ERROR \"[Vigil] llvm-cov show failed (exit code \${_show_res}).\")\n"
+      "endif()\n"
+    )
+
+    add_custom_target(coverage
+      COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_prof_dir}" "${_report_dir}" "${_profdata}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${_prof_dir}"
+
+      COMMAND "${CMAKE_COMMAND}" -E env "LLVM_PROFILE_FILE=${_prof_dir}/default-%p.profraw"
+              "${CMAKE_CTEST_COMMAND}"
+              --test-dir "${_bin_dir}"
+              -C "$<CONFIG>"
+              --output-on-failure
+
+      COMMAND "${CMAKE_COMMAND}"
+              "-DBIN_DIR=${_bin_dir}"
+              "-DPROF_DIR=${_prof_dir}"
+              "-DPROFDATA=${_profdata}"
+              "-DREPORT_DIR=${_report_dir}"
+              "-DLLVM_PROFDATA=${VIGIL_LLVM_PROFDATA_EXECUTABLE}"
+              "-DLLVM_COV=${VIGIL_LLVM_COV_EXECUTABLE}"
+              "-DTEST_BIN=$<TARGET_FILE:vigil_tests>"
+              "-DSHARED_LIB=$<TARGET_FILE:vigil>"
+              -P "${_run_cov_cmake}"
+
+      WORKING_DIRECTORY "${_bin_dir}"
+      COMMENT "Running test suite and generating LLVM coverage report at ${_report_dir}/index.html"
+      VERBATIM
+    )
+
+  # ----------------------------------------------------------------------------
+  # Backend 2: GCC (lcov + genhtml)
+  # ----------------------------------------------------------------------------
+  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    find_program(VIGIL_LCOV_EXECUTABLE
+      NAMES lcov
+      DOC   "Path to lcov executable"
+    )
+
+    find_program(VIGIL_GENHTML_EXECUTABLE
+      NAMES genhtml
+      DOC   "Path to genhtml executable"
+    )
+
+    if(NOT VIGIL_LCOV_EXECUTABLE OR NOT VIGIL_GENHTML_EXECUTABLE)
+      message(WARNING
+        "[Vigil] VIGIL_ENABLE_COVERAGE=ON, but 'lcov' or 'genhtml' was not found in PATH. "
+        "The 'coverage' target will not be generated.")
+      return()
+    endif()
+
+    # Normalize paths to forward slashes so lcov --extract matches consistently
+    # across Windows (MSYS2/MinGW) and Unix-like environments.
+    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/src/*"     _src_pattern)
+    file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/include/*" _inc_pattern)
+
+    set(_raw_info      "${_bin_dir}/coverage_raw.info")
+    set(_filtered_info "${_bin_dir}/coverage.info")
+
+    add_custom_target(coverage
+      COMMAND "${VIGIL_LCOV_EXECUTABLE}"
+              --zerocounters
+              --directory "${_bin_dir}"
+
+      COMMAND "${CMAKE_CTEST_COMMAND}"
+              --test-dir "${_bin_dir}"
+              -C "$<CONFIG>"
+              --output-on-failure
+
+      COMMAND "${VIGIL_LCOV_EXECUTABLE}"
+              --capture
+              --directory "${_bin_dir}"
+              --output-file "${_raw_info}"
+              --ignore-errors mismatch,inconsistent,source
+
+      COMMAND "${VIGIL_LCOV_EXECUTABLE}"
+              --extract "${_raw_info}"
+              "${_src_pattern}"
+              "${_inc_pattern}"
+              --output-file "${_filtered_info}"
+              --ignore-errors unused
+
+      COMMAND "${VIGIL_GENHTML_EXECUTABLE}"
+              "${_filtered_info}"
+              --output-directory "${_report_dir}"
+              --title "Vigil Coverage (${VIGIL_VERSION})"
+              --legend
+              --ignore-errors source
+
+      WORKING_DIRECTORY "${_bin_dir}"
+      COMMENT "Running test suite and generating lcov coverage report at ${_report_dir}/index.html"
+      VERBATIM
+    )
+  endif()
+
+  if(TARGET coverage)
+    if(TARGET vigil_tests)
+      add_dependencies(coverage vigil_tests)
+    endif()
+
+    set_target_properties(coverage PROPERTIES
+      FOLDER "Vigil/Tooling"
+    )
+
+    message(STATUS "Vigil: Coverage report target enabled (${CMAKE_CXX_COMPILER_ID})")
+  endif()
+endfunction()
+
+# ------------------------------------------------------------------------------
+# vigil_configure_sanitizers()
+#
+# Enables runtime sanitizer instrumentation (ASan+UBSan or TSan) globally across
+# the build tree (including vendored dependencies and tests) when
+# VIGIL_ENABLE_ASAN or VIGIL_ENABLE_TSAN is enabled.
+#
+# Must be called in the root CMakeLists.txt before adding subdirectories so
+# static dependencies (fmt, spdlog, gtest) share the same ABI annotations.
 #
 # Supported compilers:
 #   - GCC / Clang / AppleClang (ASan + UBSan, TSan)
 #   - MSVC (ASan only)
 # ------------------------------------------------------------------------------
-function(vigil_enable_sanitizers target)
+
+function(vigil_configure_sanitizers)
   if(NOT VIGIL_ENABLE_ASAN AND NOT VIGIL_ENABLE_TSAN)
     return()
   endif()
 
   if(NOT PROJECT_IS_TOP_LEVEL)
     message(WARNING
-      "vigil_enable_sanitizers: sanitizers are only supported when Vigil is built as the top-level project.")
+      "vigil_configure_sanitizers: sanitizers are only supported when Vigil is built as the top-level project.")
     return()
   endif()
 
   if(EMSCRIPTEN)
-    message(WARNING "vigil_enable_sanitizers: sanitizers are not supported on Emscripten.")
+    message(WARNING "vigil_configure_sanitizers: sanitizers are not supported on Emscripten.")
     return()
   endif()
 
   if(VIGIL_ENABLE_COVERAGE)
-    message(FATAL_ERROR "vigil_enable_sanitizers: sanitizers cannot be combined with VIGIL_ENABLE_COVERAGE.")
+    message(FATAL_ERROR "vigil_configure_sanitizers: sanitizers cannot be combined with VIGIL_ENABLE_COVERAGE.")
   endif()
 
   if(VIGIL_ENABLE_ASAN AND VIGIL_ENABLE_TSAN)
-    message(FATAL_ERROR "vigil_enable_sanitizers: VIGIL_ENABLE_ASAN and VIGIL_ENABLE_TSAN cannot be enabled simultaneously.")
+    message(FATAL_ERROR "vigil_configure_sanitizers: VIGIL_ENABLE_ASAN and VIGIL_ENABLE_TSAN cannot be enabled simultaneously.")
   endif()
-
-  if(NOT TARGET "${target}")
-    message(FATAL_ERROR "vigil_enable_sanitizers: target '${target}' does not exist.")
-  endif()
-
-  _vigil_target_scope("${target}" _scope)
 
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     set(_compile_flags -fno-omit-frame-pointer -g)
@@ -429,30 +760,35 @@ function(vigil_enable_sanitizers target)
     if(VIGIL_ENABLE_ASAN)
       list(APPEND _compile_flags -fsanitize=address,undefined -fno-sanitize-recover=all)
       list(APPEND _link_flags    -fsanitize=address,undefined)
+      set(_sanitizer_label "ASan + UBSan")
     elseif(VIGIL_ENABLE_TSAN)
       list(APPEND _compile_flags -fsanitize=thread)
       list(APPEND _link_flags    -fsanitize=thread)
+      set(_sanitizer_label "TSan")
     endif()
 
-    target_compile_options("${target}" ${_scope} ${_compile_flags})
-    target_link_options("${target}" ${_scope} ${_link_flags})
+    add_compile_options(${_compile_flags})
+    add_link_options(${_link_flags})
 
   elseif(MSVC)
     if(VIGIL_ENABLE_TSAN)
-      message(FATAL_ERROR "vigil_enable_sanitizers: ThreadSanitizer is not supported on MSVC.")
+      message(FATAL_ERROR "vigil_configure_sanitizers: ThreadSanitizer is not supported on MSVC.")
     endif()
 
     if(VIGIL_ENABLE_ASAN)
-      target_compile_options("${target}" ${_scope} /fsanitize=address /Zi)
-      target_link_options("${target}" ${_scope} /INCREMENTAL:NO)
+      add_compile_options(/fsanitize=address /Zi)
+      add_link_options(/INCREMENTAL:NO)
+      set(_sanitizer_label "ASan")
     endif()
 
   else()
     message(FATAL_ERROR
-      "vigil_enable_sanitizers: compiler '${CMAKE_CXX_COMPILER_ID}' "
+      "vigil_configure_sanitizers: compiler '${CMAKE_CXX_COMPILER_ID}' "
       "does not support sanitizer instrumentation."
     )
   endif()
+
+  message(STATUS "Vigil: Sanitizers enabled: ${_sanitizer_label}")
 endfunction()
 
 # ------------------------------------------------------------------------------

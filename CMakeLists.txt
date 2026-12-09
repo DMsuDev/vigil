@@ -120,7 +120,7 @@ if(VIGIL_INSTALL_TESTS_CLEANUP AND NOT VIGIL_BUILD_TESTS)
   message(WARNING "[Vigil] VIGIL_INSTALL_TESTS_CLEANUP=ON requires VIGIL_BUILD_TESTS=ON.")
 endif()
 
-if(VIGIL_ENABLE_COVERAGE AND NOT VIGIL_BUILD_TESTS)
+if(PROJECT_IS_TOP_LEVEL AND VIGIL_ENABLE_COVERAGE AND NOT VIGIL_BUILD_TESTS)
   message(FATAL_ERROR "[Vigil] VIGIL_ENABLE_COVERAGE requires VIGIL_BUILD_TESTS=ON.")
 endif()
 
@@ -163,6 +163,11 @@ if(EMSCRIPTEN)
 endif()
 
 # ------------------------------------------------------------------------------
+#  Runtime Sanitizers
+# ------------------------------------------------------------------------------
+vigil_configure_sanitizers()
+
+# ------------------------------------------------------------------------------
 #  Third-Party / Vendor Dependencies
 # ------------------------------------------------------------------------------
 add_subdirectory(vendor)
@@ -170,20 +175,7 @@ add_subdirectory(vendor)
 # ------------------------------------------------------------------------------
 #  Static Analysis
 # ------------------------------------------------------------------------------
-if(VIGIL_ENABLE_CLANG_TIDY)
-  if(NOT CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
-    message(FATAL_ERROR
-      "[Vigil] VIGIL_ENABLE_CLANG_TIDY requires a Ninja or Makefile generator.")
-  endif()
-
-  find_program(VIGIL_CLANG_TIDY_EXECUTABLE NAMES clang-tidy REQUIRED)
-  set(CMAKE_CXX_CLANG_TIDY "${VIGIL_CLANG_TIDY_EXECUTABLE}")
-  if(MSVC)
-    # clang-tidy does not reliably infer MSVC's exception mode from /EHsc.
-    list(APPEND CMAKE_CXX_CLANG_TIDY "--extra-arg=/EHsc")
-  endif()
-  message(STATUS "Vigil: clang-tidy enabled: ${VIGIL_CLANG_TIDY_EXECUTABLE}")
-endif()
+vigil_configure_clang_tidy()
 
 # ------------------------------------------------------------------------------
 #  Library Sources Processing
@@ -197,6 +189,12 @@ endif()
 
 if(VIGIL_BUILD_TESTS OR VIGIL_CONSUMER_TESTS OR VIGIL_CRASH_TESTS)
   message(STATUS "Vigil: Test suite execution is enabled.")
+  include(CTest)
   enable_testing()
   add_subdirectory(tests)
 endif()
+
+# ------------------------------------------------------------------------------
+#  Code Coverage Report
+# ------------------------------------------------------------------------------
+vigil_configure_coverage_target()

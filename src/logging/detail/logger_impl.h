@@ -23,7 +23,6 @@ namespace vigil::detail {
 class LoggerImpl {
 public:
     LoggerImpl(Shared<spdlog::logger> logger,
-               spdlog::sink_ptr       consoleSink,
                spdlog::sink_ptr       fileSink);
 
     ~LoggerImpl() = default;
@@ -45,19 +44,13 @@ public:
     /// @brief Flushes all sinks immediately.
     void Flush();
 
-    /// @brief Attaches an arbitrary sink to the underlying logger.
-    /// Intended for white-box tests only. Not for general use.
-    VIGIL_API void AttachSink(spdlog::sink_ptr sink);
-
     [[nodiscard]] Shared<spdlog::logger> SpdLogger() const noexcept;
     [[nodiscard]] spdlog::sink_ptr FileSink() const noexcept;
-    [[nodiscard]] spdlog::sink_ptr ConsoleSink() const noexcept;
 
     [[nodiscard]] VIGIL_API std::string_view Name() const noexcept;
 
 private:
     Shared<spdlog::logger> m_Logger;
-    spdlog::sink_ptr       m_ConsoleSink;
     spdlog::sink_ptr       m_FileSink;
 };
 

@@ -38,6 +38,9 @@ if(NOT TARGET GTest::gtest)
   FetchContent_MakeAvailable(googletest)
 endif()
 
+vigil_disable_third_party_warnings(gtest)
+vigil_disable_third_party_warnings(gtest_main)
+
 # Load the native GoogleTest discovery modules
 include(GoogleTest)
 
@@ -63,12 +66,12 @@ target_link_libraries(vigil_tests
   PRIVATE
     vigil::vigil
     GTest::gtest
-    GTest::gtest_main
 )
 
 target_include_directories(vigil_tests
   PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/src"
 )
 
 # ------------------------------------------------------------------------------
@@ -76,8 +79,8 @@ target_include_directories(vigil_tests
 # ------------------------------------------------------------------------------
 vigil_configure_compiler(vigil_tests)
 vigil_configure_warnings(vigil_tests)
+vigil_enable_clang_tidy(vigil_tests)
 vigil_enable_coverage(vigil_tests)
-vigil_enable_sanitizers(vigil_tests)
 vigil_strip_dead_code(vigil_tests)
 
 if(EMSCRIPTEN)

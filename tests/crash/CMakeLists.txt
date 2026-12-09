@@ -65,6 +65,7 @@ add_test(NAME vigil_crash_consumer
     --build-config    "${CMAKE_BUILD_TYPE}"
     --build-options
       "-DVIGIL_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DVIGIL_ENABLE_COVERAGE=${VIGIL_ENABLE_COVERAGE}"
       "-DCMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
       "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
 )
@@ -84,7 +85,7 @@ set(vigil_crash_expect_sigfpe         "Floating-point exception|divide by zero")
 set(vigil_crash_expect_sigill         "Illegal instruction")
 set(vigil_crash_expect_terminate      "std::terminate")
 set(vigil_crash_expect_pure_virtual   "SIGABRT|std::terminate|Pure virtual")
-set(vigil_crash_expect_bad_alloc      "bad_alloc")
+set(vigil_crash_expect_bad_alloc      "bad_alloc|bad allocation")
 set(vigil_crash_expect_stack_overflow "Segmentation fault|Stack overflow")
 set(vigil_crash_expect_invalid_param  "invalid parameter")
 

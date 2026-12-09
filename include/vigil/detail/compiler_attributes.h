@@ -262,6 +262,34 @@
 #endif
 
 // ==============================================================================
+// Code Coverage Instrumentation
+// ==============================================================================
+
+/**
+ * @brief Flushes pending code coverage data to disk before an abrupt exit.
+ *
+ * Clang's coverage runtime keeps execution counters in memory and writes them
+ * out via `atexit` when the program exits normally. Paths that terminate the
+ * process immediately—such as `std::abort()`, `_exit()`, or `TerminateProcess()`—skip
+ * `atexit`, which drops profile data from death tests and crash handlers.
+ *
+ * Call this right before terminating the process on fatal paths. Expands to a
+ * no-op when coverage is disabled or on compilers that don't require it.
+ *
+ * @code
+ * VIGIL_FLUSH_COVERAGE();
+ * std::abort();
+ * @endcode
+ */
+#if defined(VIGIL_ENABLE_COVERAGE) && defined(VIGIL_COMPILER_CLANG)
+    extern "C" int __llvm_profile_write_file();
+    #define VIGIL_FLUSH_COVERAGE() ((void)__llvm_profile_write_file())
+#else
+    #define VIGIL_FLUSH_COVERAGE() ((void)0)
+#endif
+
+
+// ==============================================================================
 // Optimization Assumptions
 // ==============================================================================
 

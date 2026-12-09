@@ -9,6 +9,7 @@ on:
       - "tests/**"
       - "cmake/**"
       - "CMakeLists.txt"
+      - "CMakePresets.json"
       - ".github/workflows/coverage.yml"
 
   pull_request:
@@ -19,6 +20,7 @@ on:
       - "tests/**"
       - "cmake/**"
       - "CMakeLists.txt"
+      - "CMakePresets.json"
       - ".github/workflows/coverage.yml"
 
   workflow_dispatch:
@@ -31,7 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUILD_DIR: build
+  BUILD_DIR: build/linux-coverage
 
 jobs:
   coverage:
@@ -41,54 +43,25 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install lcov
+      - name: Install dependencies
 
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends lcov
 
       - name: Configure
+        run: cmake --preset linux-coverage -DVIGIL_BUILD_WARNINGS=OFF
+
+      - name: Build & Run Coverage
+        run: cmake --build --preset linux-coverage
+
+      - name: Coverage summary
+        env:
+          BUILD_DIR: build/linux-coverage
         run: |
-          cmake \
-            -S . \
-            -B "${BUILD_DIR}" \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DVIGIL_ENABLE_COVERAGE=ON \
-            -DVIGIL_BUILD_TESTS=ON \
-            -DVIGIL_BUILD_EXAMPLES=OFF \
-            -DVIGIL_BUILD_WARNINGS=OFF
+          INFO_FILE="${BUILD_DIR}/coverage.info"
+          covered="$(awk -F'[:,]' '/^DA:/ && $3 > 0 { n++ } END { print n + 0 }' "${INFO_FILE}")"
 
-      - name: Build
-        run: cmake --build "${BUILD_DIR}" --parallel
-
-      - name: Run unit tests
-        run: |
-          ctest \
-            --test-dir "${BUILD_DIR}" \
-            -L unit \
-            --no-tests=error \
-            --output-on-failure \
-            --timeout 120
-
-      - name: Capture coverage
-        run: |
-          lcov \
-            --capture \
-            --directory "${BUILD_DIR}" \
-            --output-file coverage.raw.info \
-            --rc geninfo_unexecuted_blocks=1 \
-            --ignore-errors mismatch,inconsistent,negative,gcov
-
-          lcov \
-            --extract coverage.raw.info \
-              "${GITHUB_WORKSPACE}/src/*" \
-              "${GITHUB_WORKSPACE}/include/*" \
-            --output-file coverage.info \
-            --ignore-errors unused,negative
-
-      - name: Publish summary
-        run: |
-          covered="$(awk -F'[:,]' '/^DA:/ && $3 > 0 { n++ } END { print n + 0 }' coverage.info)"
           if [ "${covered}" -eq 0 ]; then
             echo "::error::Coverage report contains no executed lines."
             exit 1
@@ -97,7 +70,7 @@ jobs:
           {
             echo "### Coverage"
             echo '```text'
-            lcov --summary coverage.info 2>&1
+            lcov --summary "${INFO_FILE}" 2>&1
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
 
@@ -106,6 +79,6 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           disable_search: true
-          files: coverage.info
+          files: build/linux-coverage/coverage.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
