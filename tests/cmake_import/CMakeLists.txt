@@ -40,6 +40,7 @@ file(GLOB_RECURSE vigil_doc_files
   RELATIVE "${PROJECT_SOURCE_DIR}/docs"
   "${PROJECT_SOURCE_DIR}/docs/*"
 )
+list(FILTER vigil_doc_files EXCLUDE REGEX "images/(vigil-icon|vigil-social-banner)\\.")
 
 if(IS_ABSOLUTE "${CMAKE_INSTALL_DATAROOTDIR}")
   set(vigil_install_docs_dir "${CMAKE_INSTALL_DATAROOTDIR}/doc/${PROJECT_NAME}/docs")

@@ -326,6 +326,8 @@ if(VIGIL_INSTALL)
   )
   install(DIRECTORY "${PROJECT_SOURCE_DIR}/docs"
     DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/${PROJECT_NAME}"
+    PATTERN "vigil-icon.*" EXCLUDE
+    PATTERN "vigil-social-banner.*" EXCLUDE
   )
 
   # ----------------------------------------------------------------------------
