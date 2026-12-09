@@ -53,9 +53,12 @@ namespace fs = std::filesystem;
 
 namespace Constants {
     constexpr unsigned MaxFrames       = 64;
-    constexpr unsigned DeadlineSeconds = 3;
     constexpr unsigned InternalFrames  = 2;   // CaptureFrames() + SignalCrash()
     constexpr std::size_t ReasonBuffer = 512;
+
+#if !defined(VIGIL_PLATFORM_WEB)
+    constexpr unsigned DeadlineSeconds = 3;
+#endif
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
     constexpr DWORD ThreadNameException = 0x406D1388; // MSVC SetThreadName ('MCA' | 0x40000000)
