@@ -148,10 +148,10 @@ TEST(LogLimiterTest, LoggingPoliciesHandleAnUninitializedLogSystem)
     ASSERT_FALSE(LogSystem::IsInitialized());
 
 #if defined(VIGIL_ENABLE_ASSERTS)
-    EXPECT_DEATH(
+    EXPECT_DEATH_IF_SUPPORTED(
         LogOncePolicy::LogOnce("uninitialized_once", LogLevel::Warn, "ignored"),
         "called before Init");
-    EXPECT_DEATH(
+    EXPECT_DEATH_IF_SUPPORTED(
         LogTTLPolicy::LogTTL("uninitialized_ttl", 1.0, LogLevel::Warn, "ignored"),
         "called before Init");
 #else
