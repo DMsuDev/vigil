@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 808 458" width="808" height="458">
+  <style>
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 13.5px;
+    }
+
+    .ui-sans {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    /* 1. Efecto de escritura carácter a carácter para el comando (22 caracteres) */
+    @keyframes typeCmd {
+      0%, 4% { width: 0px; }
+      18%, 88% { width: 178px; }
+      94%, 100% { width: 0px; }
+    }
+
+    /* Cursor acompañando al comando mientras escribe */
+    @keyframes typeCursorMove {
+      0%, 4% { transform: translateX(0px); opacity: 1; }
+      18% { transform: translateX(178px); opacity: 1; }
+      20%, 100% { transform: translateX(178px); opacity: 0; }
+    }
+
+    /* 2. Aparición rápida tipo salida estándar (stdout/stderr) */
+    @keyframes lineAppear {
+      0%, 2% { opacity: 0; }
+      3%, 88% { opacity: 1; }
+      94%, 100% { opacity: 0; }
+    }
+
+    /* 3. Prompt final y parpadeo realista del cursor en espera */
+    @keyframes endPromptAppear {
+      0%, 56% { opacity: 0; }
+      58%, 88% { opacity: 1; }
+      94%, 100% { opacity: 0; }
+    }
+
+    @keyframes cursorBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    .cmd-clip-rect {
+      animation: typeCmd 12s steps(22, end) infinite;
+    }
+
+    .typing-cursor {
+      animation: typeCursorMove 12s steps(22, end) infinite;
+    }
+
+    .l2  { animation: lineAppear 12s linear infinite 2.4s; opacity: 0; }
+    .l3  { animation: lineAppear 12s linear infinite 2.8s; opacity: 0; }
+    .l4  { animation: lineAppear 12s linear infinite 3.3s; opacity: 0; }
+    .l5  { animation: lineAppear 12s linear infinite 3.9s; opacity: 0; }
+    .l6  { animation: lineAppear 12s linear infinite 4.4s; opacity: 0; }
+    .l7  { animation: lineAppear 12s linear infinite 5.0s; opacity: 0; }
+    .l8  { animation: lineAppear 12s linear infinite 5.3s; opacity: 0; }
+    .l9  { animation: lineAppear 12s linear infinite 5.5s; opacity: 0; }
+    .l10 { animation: lineAppear 12s linear infinite 5.7s; opacity: 0; }
+    .l11 { animation: lineAppear 12s linear infinite 6.1s; opacity: 0; }
+    .l12 { animation: lineAppear 12s linear infinite 6.3s; opacity: 0; }
+    .l13 { animation: lineAppear 12s linear infinite 6.5s; opacity: 0; }
+
+    .end-prompt {
+      animation: endPromptAppear 12s linear infinite;
+      opacity: 0;
+    }
+
+    .idle-cursor {
+      animation: cursorBlink 1s step-end infinite;
+    }
+  </style>
+
+  <defs>
+    <!-- Máscara animada para descubrir el comando letra por letra -->
+    <clipPath id="cmdReveal">
+      <rect class="cmd-clip-rect" x="44" y="64" width="0" height="24"/>
+    </clipPath>
+  </defs>
+
+  <!-- Ventana principal 16:9 (800x450) con fondo carbón neutro y borde sutil -->
+  <rect x="0" y="0" width="800" height="450" rx="12" ry="12" fill="#121417" stroke="#262930" stroke-width="1"/>
+
+  <!-- Barra superior limpia en gris grafito (#1a1d23) -->
+  <path d="M 12 0 L 788 0 C 794.6 0, 800 5.4, 800 12 L 800 42 L 0 42 L 0 12 C 0 5.4, 5.4 0, 12 0 Z" fill="#1a1d23"/>
+  <line x1="0" y1="42" x2="800" y2="42" stroke="#262930" stroke-width="1"/>
+
+  <!-- Botones de control de ventana -->
+  <circle cx="22" cy="21" r="5.5" fill="#ff5f56"/>
+  <circle cx="40" cy="21" r="5.5" fill="#ffbd2e"/>
+  <circle cx="58" cy="21" r="5.5" fill="#27c93f"/>
+
+  <!-- Título centrado con icono de terminal -->
+  <g transform="translate(334, 14)">
+    <rect x="0" y="1" width="16" height="13" rx="2.5" fill="none" stroke="#7d8590" stroke-width="1.4"/>
+    <polyline points="4,5.5 6.5,7.5 4,9.5" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="8.5" y1="9.5" x2="12" y2="9.5" stroke="#7d8590" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="24" y="12" fill="#b1bac4" class="ui-sans" font-size="12.5" font-weight="500" letter-spacing="0.4">vigil_demo - bash</text>
+  </g>
+
+  <!-- LÍNEA 1 (y = 82): Prompt > con escritura real -->
+  <g class="mono">
+    <text x="28" y="82" fill="#22c55e" font-weight="bold">&gt;</text>
+    <g clip-path="url(#cmdReveal)">
+      <text x="44" y="82" fill="#f0f6fc" textLength="178" lengthAdjust="spacingAndGlyphs">./build/bin/vigil_demo</text>
+    </g>
+    <rect class="typing-cursor" x="44" y="69.5" width="8" height="15" rx="1" fill="#38bdf8"/>
+  </g>
+
+  <!-- SALIDA DE LOGS (Interlineado exacto de 24px adaptado al formato 16:9) -->
+  <!-- Línea 2 (y = 106) -->
+  <g class="l2 mono">
+    <text x="28" y="106" fill="#7d8590">[21:45:01] [MyApp]</text>
+    <text x="182" y="106" fill="#4ade80">Application started: version 0.11.0</text>
+  </g>
+
+  <!-- Línea 3 (y = 130) -->
+  <g class="l3 mono">
+    <text x="28" y="130" fill="#7d8590">[21:45:01] [MyApp] &gt;&gt; LoadAssets()</text>
+  </g>
+
+  <!-- Línea 4 (y = 154) -->
+  <g class="l4 mono">
+    <text x="28" y="154" fill="#facc15">[21:45:01] [Network] Packet loss detected: 12% (retrying)</text>
+  </g>
+
+  <!-- Línea 5 (y = 178) -->
+  <g class="l5 mono">
+    <text x="28" y="178" fill="#7d8590">[21:45:01] [MyApp] &lt;&lt; LoadAssets()</text>
+    <text x="318" y="178" fill="#38bdf8">(14.28 ms)</text>
+  </g>
+
+  <!-- Línea 6 (y = 202) -->
+  <g class="l6 mono">
+    <text x="28" y="202" fill="#f87171">[21:45:02] [MyApp] Failed to open optional cache: settings.toml</text>
+  </g>
+
+  <!-- Línea 7 (y = 226) -->
+  <g class="l7 mono">
+    <text x="28" y="226" fill="#fb7185" font-weight="bold">[21:45:02] [MyApp] Assertion failed</text>
+  </g>
+
+  <!-- Línea 8 (y = 250) -->
+  <g class="l8 mono">
+    <text x="44" y="250" fill="#e6edf3">Expression : <tspan fill="#7dd3fc">buffer.size() &lt;= kMaxCapacity</tspan></text>
+  </g>
+
+  <!-- Línea 9 (y = 274) -->
+  <g class="l9 mono">
+    <text x="44" y="274" fill="#e6edf3">Location   : <tspan fill="#93c5fd">src/renderer/mesh_loader.cpp:142</tspan></text>
+  </g>
+
+  <!-- Línea 10 (y = 298) -->
+  <g class="l10 mono">
+    <text x="44" y="298" fill="#e6edf3">Message    : <tspan fill="#fdba74">Exceeded vertex limit: 65536 &gt; 32768</tspan></text>
+  </g>
+
+  <!-- Línea 11 (y = 322) -->
+  <g class="l11 mono">
+    <text x="28" y="322" fill="#7d8590">Stack trace (2 frames):</text>
+  </g>
+
+  <!-- Línea 12 (y = 346) -->
+  <g class="l12 mono">
+    <text x="28" y="346" fill="#e6edf3">#0 <tspan fill="#7dd3fc">0x00007FF6A1B420F4</tspan> in <tspan fill="#c084fc">UploadMesh()</tspan> at <tspan fill="#7d8590">renderer/mesh_loader.cpp:142</tspan></text>
+  </g>
+
+  <!-- Línea 13 (y = 370) -->
+  <g class="l13 mono">
+    <text x="28" y="370" fill="#e6edf3">#1 <tspan fill="#7dd3fc">0x00007FF6A1B418A0</tspan> in <tspan fill="#c084fc">main()</tspan> at <tspan fill="#7d8590">src/main.cpp:38</tspan></text>
+  </g>
+
+  <!-- LÍNEA FINAL (y = 404): Nuevo prompt realista > con el cursor parpadeando -->
+  <g class="end-prompt mono">
+    <text x="28" y="404" fill="#22c55e" font-weight="bold">&gt;</text>
+    <rect class="idle-cursor" x="44" y="391.5" width="8" height="15" rx="1" fill="#38bdf8"/>
+  </g>
+</svg>

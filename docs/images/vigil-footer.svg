@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 160" width="1200" height="160">
+  <style>
+    @keyframes horizonPulse {
+      0%   { transform: translateX(-320px); opacity: 0; }
+      20%  { opacity: 0.85; }
+      80%  { opacity: 0.85; }
+      100% { transform: translateX(1200px); opacity: 0; }
+    }
+
+    @keyframes dotBreath {
+      0%, 100% { opacity: 0.5; transform: scale(0.94); }
+      50%      { opacity: 1; transform: scale(1.12); }
+    }
+
+    .sweep-line {
+      animation: horizonPulse 5.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .footer-halo {
+      transform-origin: 256px 168px;
+      animation: dotBreath 3.8s ease-in-out infinite;
+    }
+  </style>
+
+  <defs>
+    <!-- Fondo oscuro neutro -->
+    <linearGradient id="footerBg" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="50%" stop-color="#131821"/>
+      <stop offset="100%" stop-color="#0d1117"/>
+    </linearGradient>
+
+    <!-- Degradados del isotipo V -->
+    <linearGradient id="frontV" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#0382c6"/>
+    </linearGradient>
+
+    <linearGradient id="backV" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#0488d1"/>
+      <stop offset="100%" stop-color="#026aa7"/>
+    </linearGradient>
+
+    <linearGradient id="foldV" x1="0%" y1="50%" x2="100%" y2="35%">
+      <stop offset="0%" stop-color="#022c49" stop-opacity="0.55"/>
+      <stop offset="30%" stop-color="#022c49" stop-opacity="0.16"/>
+      <stop offset="65%" stop-color="#022c49" stop-opacity="0"/>
+    </linearGradient>
+
+    <radialGradient id="greenHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.52"/>
+      <stop offset="50%" stop-color="#16a34a" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#16a34a" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="greenOrb" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#86efac"/>
+      <stop offset="50%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </radialGradient>
+
+    <!-- Haz de telemetría superior más largo y suave -->
+    <linearGradient id="beamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#38bdf8" stop-opacity="0.75"/>
+      <stop offset="65%" stop-color="#22c55e" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Rejilla técnica sutil -->
+    <pattern id="footerGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#ffffff" stroke-opacity="0.025" stroke-width="1"/>
+    </pattern>
+
+    <clipPath id="bannerClip">
+      <rect x="2" y="2" width="1196" height="156" rx="16" ry="16"/>
+    </clipPath>
+  </defs>
+
+  <!-- Contenedor redondeado 1200x160 -->
+  <rect x="2" y="2" width="1196" height="156" rx="16" ry="16" fill="url(#footerBg)" stroke="#262c36" stroke-width="1.5"/>
+  <rect x="2" y="2" width="1196" height="156" rx="16" ry="16" fill="url(#footerGrid)"/>
+
+  <!-- Línea luminosa superior animada -->
+  <g clip-path="url(#bannerClip)">
+    <rect class="sweep-line" x="0" y="2" width="320" height="2" fill="url(#beamGrad)"/>
+  </g>
+
+  <!-- Isotipo V escalado y centrado verticalmente -->
+  <g transform="translate(32, -8) scale(0.32)">
+    <circle class="footer-halo" cx="256" cy="168" r="82" fill="url(#greenHalo)"/>
+    <path d="M 380 144 C 390 144, 396 155, 391 164 L 256 418 L 215 342 L 306 154 C 309 148, 315 144, 322 144 Z" fill="url(#backV)"/>
+    <path d="M 380 144 C 390 144, 396 155, 391 164 L 256 418 L 215 342 L 306 154 C 309 148, 315 144, 322 144 Z" fill="url(#foldV)"/>
+    <path d="M 132 144 L 190 144 C 197 144, 203 148, 206 154 L 293 348 L 256 418 L 121 164 C 116 155, 122 144, 132 144 Z" fill="url(#frontV)"/>
+    <circle cx="256" cy="168" r="17" fill="url(#greenOrb)"/>
+    <circle cx="250.5" cy="162.5" r="4.5" fill="#dcfce7" opacity="0.85"/>
+  </g>
+
+  <!-- Nombre y eslogan a la izquierda -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="176" y="72" fill="#f0f6fc" font-size="25" font-weight="700" letter-spacing="1.8">VIGIL</text>
+    <text x="176" y="102" fill="#94a3b8" font-size="15.5" font-weight="400" letter-spacing="0.2">Cross-Platform Logging &amp; Diagnostics for C++</text>
+  </g>
+
+  <!-- Separador vertical elegante -->
+  <line x1="720" y1="38" x2="720" y2="122" stroke="#262c36" stroke-width="1.5"/>
+
+  <!-- Mensaje de cierre elegante a la derecha (sin versiones, licencias ni caracteres especiales) -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" text-anchor="end">
+    <text x="1152" y="72" fill="#e2e8f0" font-size="16" font-weight="600" letter-spacing="0.3">Thanks for checking out Vigil</text>
+    <text x="1152" y="101" fill="#64748b" font-size="14.5" font-weight="400" letter-spacing="0.2">Keep building, keep debugging.</text>
+  </g>
+</svg>

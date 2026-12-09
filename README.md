@@ -1,9 +1,5 @@
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/vigil_logo_light.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/vigil_logo_dark.png">
-    <img width="320" src="docs/images/vigil_logo_light.png" alt="Vigil Logo">
-  </picture>
+  <img width="340" src="docs/images/vigil-logo.svg" alt="VIGIL Logo">
 
   <p>
     <strong>Logging and Diagnostics for C++</strong><br>
@@ -25,6 +21,10 @@
 **Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com/gabime/spdlog). Overall, the library serves as a shared set of utilities for my own projects.
 
 Vigil supports **C++17 and later** on **Linux**, **Windows**, **macOS** and **WebAssembly (Emscripten)**.
+
+<div align="center">
+  <img width="740" src="docs/images/vigil-terminal.svg" alt="Vigil Console Output Demo">
+</div>
 
 ## Features
 
@@ -126,8 +126,14 @@ Fully worked examples covering the library's features are available under [`exam
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then read the [development guide](docs/development.md) before opening a pull request.
 
 ## License
 
-Vigil is licensed under the **MIT License**. See [LICENSE](LICENSE) for details.
+Vigil is licensed under the [MIT License](LICENSE).
+
+<br>
+
+<p align="center">
+  <img src="docs/images/vigil-footer.svg" alt="Vigil Footer Banner" width="100%">
+</p>

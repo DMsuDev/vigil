@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 728 254" width="728" height="254">
+  <style>
+    /* 1. Respiración ultra-suave de los resplandores verdes */
+    @keyframes ambientBreath {
+      0%, 100% {
+        opacity: 0.45;
+        transform: scale(0.92);
+      }
+      50% {
+        opacity: 0.95;
+        transform: scale(1.12);
+      }
+    }
+
+    /* 2. Anillo fino de pulso */
+    @keyframes softRing {
+      0% {
+        transform: scale(0.8);
+        opacity: 0.7;
+        stroke-width: 2;
+      }
+      100% {
+        transform: scale(2.4);
+        opacity: 0;
+        stroke-width: 0.5;
+      }
+    }
+
+    /* 3. Reflejo de luz satinada recorriendo las letras */
+    @keyframes glassSheen {
+      0% {
+        transform: translateX(-350px) skewX(-24deg);
+      }
+      45%, 100% {
+        transform: translateX(950px) skewX(-24deg);
+      }
+    }
+
+    .breath-v {
+      transform-origin: 256px 168px;
+      animation: ambientBreath 4s ease-in-out infinite;
+    }
+    .breath-i {
+      transform-origin: 474px 39px;
+      animation: ambientBreath 4s ease-in-out infinite 0.7s;
+    }
+    .breath-l {
+      transform-origin: 654px 180px;
+      animation: ambientBreath 4s ease-in-out infinite 1.4s;
+    }
+
+    .ring-v {
+      transform-origin: 256px 168px;
+      animation: softRing 4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .ring-i {
+      transform-origin: 474px 39px;
+      animation: softRing 4s cubic-bezier(0.16, 1, 0.3, 1) infinite 0.7s;
+    }
+    .ring-l {
+      transform-origin: 654px 180px;
+      animation: softRing 4s cubic-bezier(0.16, 1, 0.3, 1) infinite 1.4s;
+    }
+
+    .sheen-bar {
+      animation: glassSheen 5.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+  </style>
+
+  <defs>
+    <!-- Cian luminoso (cintas frontales) -->
+    <linearGradient id="frontRibbon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#0382c6"/>
+    </linearGradient>
+
+    <!-- Azul profundo (cintas posteriores) -->
+    <linearGradient id="backRibbon" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#0488d1"/>
+      <stop offset="100%" stop-color="#026aa7"/>
+    </linearGradient>
+
+    <!-- Sombras de pliegue -->
+    <linearGradient id="foldV" x1="0%" y1="50%" x2="100%" y2="35%">
+      <stop offset="0%" stop-color="#022c49" stop-opacity="0.55"/>
+      <stop offset="30%" stop-color="#022c49" stop-opacity="0.16"/>
+      <stop offset="65%" stop-color="#022c49" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="foldHoriz" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#022c49" stop-opacity="0.45"/>
+      <stop offset="45%" stop-color="#022c49" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#022c49" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="foldG" x1="0%" y1="0%" x2="25%" y2="100%">
+      <stop offset="0%" stop-color="#022c49" stop-opacity="0.38"/>
+      <stop offset="28%" stop-color="#022c49" stop-opacity="0.10"/>
+      <stop offset="55%" stop-color="#022c49" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Resplandor verde amplio y sedoso -->
+    <radialGradient id="greenHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#16a34a" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#16a34a" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Esfera verde con volumen -->
+    <radialGradient id="greenOrb" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#86efac"/>
+      <stop offset="50%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </radialGradient>
+
+    <!-- Destello satinado que barre las letras -->
+    <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Máscara con la silueta exacta de las cintas azules para contener el reflejo -->
+    <clipPath id="lettersMask">
+      <!-- V -->
+      <path d="M 183.7 25 L 189.9 34.9 L 106.8 195 L 81.4 132.3 L 137.8 29.8 C 139.7 26.8, 143.4 25, 147.8 25 Z"/>
+      <path d="M 29.9 25 L 65.9 25 C 70.2 25, 73.9 27.5, 75.8 31.2 L 129.8 151.6 L 106.8 195 L 23.1 37.4 C 20.0 31.8, 23.7 25, 29.9 25 Z"/>
+      <!-- I -->
+      <rect x="210" y="25" width="36" height="170" rx="11"/>
+      <!-- G -->
+      <path d="M 272 110 L 308 110 C 308 143, 326 161, 355 161 C 377 161, 391 150, 395 130 L 358 130 C 351 130, 346 125, 346 118 L 346 108 C 346 101, 351 96, 358 96 L 420 96 C 427 96, 432 101, 432 108 L 432 116 C 432 165, 401 195, 355 195 C 305 195, 272 161, 272 110 Z"/>
+      <path d="M 357 25 C 389 25, 413 40, 423 63 C 426 70, 421 78, 413 78 L 393 78 C 387 78, 382 75, 379 70 C 373 61, 365 57, 355 57 C 326 57, 308 78, 308 110 L 272 110 C 272 60, 306 25, 357 25 Z"/>
+      <!-- i -->
+      <rect x="456" y="68" width="36" height="127" rx="11"/>
+      <!-- L -->
+      <path d="M 526 159 L 614 159 C 621 159, 626 164, 626 171 L 626 183 C 626 190, 621 195, 614 195 L 526 195 Z"/>
+      <rect x="520" y="25" width="36" height="170" rx="11"/>
+    </clipPath>
+  </defs>
+
+  <!-- 1. LETRA V -->
+  <g transform="translate(-52, -64.3) scale(0.6204)">
+    <circle class="breath-v" cx="256" cy="168" r="76" fill="url(#greenHalo)"/>
+    <circle class="ring-v" cx="256" cy="168" r="17" fill="none" stroke="#22c55e"/>
+    <path d="M 380 144 C 390 144, 396 155, 391 164 L 256 418 L 215 342 L 306 154 C 309 148, 315 144, 322 144 Z" fill="url(#backRibbon)"/>
+    <path d="M 380 144 C 390 144, 396 155, 391 164 L 256 418 L 215 342 L 306 154 C 309 148, 315 144, 322 144 Z" fill="url(#foldV)"/>
+    <path d="M 132 144 L 190 144 C 197 144, 203 148, 206 154 L 293 348 L 256 418 L 121 164 C 116 155, 122 144, 132 144 Z" fill="url(#frontRibbon)"/>
+    <circle cx="256" cy="168" r="17" fill="url(#greenOrb)"/>
+    <circle cx="250.5" cy="162.5" r="4.5" fill="#dcfce7" opacity="0.85"/>
+  </g>
+
+  <!-- 2. PRIMERA LETRA I -->
+  <g>
+    <rect x="210" y="25" width="36" height="170" rx="11" ry="11" fill="url(#frontRibbon)"/>
+  </g>
+
+  <!-- 3. LETRA G -->
+  <g>
+    <path d="M 272 110 L 308 110 C 308 143, 326 161, 355 161 C 377 161, 391 150, 395 130 L 358 130 C 351 130, 346 125, 346 118 L 346 108 C 346 101, 351 96, 358 96 L 420 96 C 427 96, 432 101, 432 108 L 432 116 C 432 165, 401 195, 355 195 C 305 195, 272 161, 272 110 Z" fill="url(#backRibbon)"/>
+    <path d="M 272 110 L 308 110 C 308 143, 326 161, 355 161 C 377 161, 391 150, 395 130 L 358 130 C 351 130, 346 125, 346 118 L 346 108 C 346 101, 351 96, 358 96 L 420 96 C 427 96, 432 101, 432 108 L 432 116 C 432 165, 401 195, 355 195 C 305 195, 272 161, 272 110 Z" fill="url(#foldG)"/>
+    <path d="M 357 25 C 389 25, 413 40, 423 63 C 426 70, 421 78, 413 78 L 393 78 C 387 78, 382 75, 379 70 C 373 61, 365 57, 355 57 C 326 57, 308 78, 308 110 L 272 110 C 272 60, 306 25, 357 25 Z" fill="url(#frontRibbon)"/>
+  </g>
+
+  <!-- 4. SEGUNDA LETRA i -->
+  <g>
+    <circle class="breath-i" cx="474" cy="39" r="40" fill="url(#greenHalo)"/>
+    <circle class="ring-i" cx="474" cy="39" r="14" fill="none" stroke="#22c55e"/>
+    <circle cx="474" cy="39" r="14" fill="url(#greenOrb)"/>
+    <circle cx="469.5" cy="34.5" r="3.8" fill="#dcfce7" opacity="0.85"/>
+    <rect x="456" y="68" width="36" height="127" rx="11" ry="11" fill="url(#frontRibbon)"/>
+  </g>
+
+  <!-- 5. LETRA L + PUNTO FINAL -->
+  <g>
+    <path d="M 526 159 L 614 159 C 621 159, 626 164, 626 171 L 626 183 C 626 190, 621 195, 614 195 L 526 195 Z" fill="url(#backRibbon)"/>
+    <rect x="556" y="159" width="26" height="36" fill="url(#foldHoriz)"/>
+    <rect x="520" y="25" width="36" height="170" rx="11" ry="11" fill="url(#frontRibbon)"/>
+    <circle class="breath-l" cx="654" cy="180" r="40" fill="url(#greenHalo)"/>
+    <circle class="ring-l" cx="654" cy="180" r="13" fill="none" stroke="#22c55e"/>
+    <circle cx="654" cy="180" r="13" fill="url(#greenOrb)"/>
+    <circle cx="650" cy="176" r="3.5" fill="#dcfce7" opacity="0.85"/>
+  </g>
+
+  <!-- CAPA DE REFLEJO SATINADO QUE BARRE TODAS LAS LETRAS -->
+  <g clip-path="url(#lettersMask)" pointer-events="none">
+    <rect class="sheen-bar" x="0" y="0" width="110" height="240" fill="url(#sheenGrad)"/>
+  </g>
+</svg>
