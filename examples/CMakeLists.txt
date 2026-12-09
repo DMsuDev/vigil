@@ -35,13 +35,22 @@ function(vigil_add_example target_name source_file category)
   target_compile_features(${target_name} PRIVATE cxx_std_17)
 
   # ----------------------------------------------------------------------------
-  # Windows Icon Integration (.rc)
+  # Windows Icon & Version Metadata (.rc)
   # ----------------------------------------------------------------------------
-  # TODO: Attach Windows Resource (.rc) for icon if on Windows
-  #
-  # if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/common/resources.rc")
-  #     target_sources(${target_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/common/resources.rc")
-  # endif()
+  if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/common/resources.rc.in"
+           AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/common/vigil.ico")
+    file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/common/vigil.ico" VIGIL_ICON_PATH)
+    set(rc_output "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.rc")
+
+    configure_file(
+      "${CMAKE_CURRENT_SOURCE_DIR}/common/resources.rc.in"
+      "${rc_output}"
+      @ONLY
+    )
+
+    target_sources(${target_name} PRIVATE "${rc_output}")
+    target_include_directories(${target_name} PRIVATE "${PROJECT_BINARY_DIR}/include")
+  endif()
 
   vigil_configure_compiler(${target_name})
   vigil_configure_warnings(${target_name})
