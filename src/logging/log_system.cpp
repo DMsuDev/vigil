@@ -292,7 +292,7 @@ Shared<spdlog::logger> MakeSpdLogger(
 /// @brief Creates a LoggerImpl backed by @p consoleSink and optionally @p fileSink.
 Shared<detail::LoggerImpl> CreateLoggerImpl(
     std::string_view name,
-    spdlog::sink_ptr consoleSink,
+    const spdlog::sink_ptr& consoleSink,
     spdlog::sink_ptr fileSink,
     bool             async,
     LogLevel         level)
