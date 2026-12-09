@@ -282,7 +282,13 @@ std::string CaptureTrace()
     }
 }
 
-std::string FormatUtc(const char* format)
+enum class UtcFormat
+{
+    FileName,
+    Report
+};
+
+std::string FormatUtc(UtcFormat format)
 {
     const std::time_t now = std::time(nullptr);
     std::tm           utc{};
@@ -294,7 +300,10 @@ std::string FormatUtc(const char* format)
 #endif
 
     char buffer[64];
-    return std::strftime(buffer, sizeof(buffer), format, &utc) ? buffer : "unknown";
+    const std::size_t written = (format == UtcFormat::FileName)
+        ? std::strftime(buffer, sizeof(buffer), "%Y%m%d_%H%M%S", &utc)
+        : std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &utc);
+    return written != 0 ? buffer : "unknown";
 }
 
 // Writes the report to the first candidate directory that accepts it.
@@ -303,7 +312,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
 {
     try
     {
-        const std::string name = "crash_" + FormatUtc("%Y%m%d_%H%M%S")
+        const std::string name = "crash_" + FormatUtc(UtcFormat::FileName)
                                + "_" + std::to_string(ProcessId()) + ".txt";
 
         for (const fs::path& dir : g_State.reportDirs)
@@ -317,7 +326,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
                 continue;
 
             file << "Vigil crash report\n"
-                 << "Time:    " << FormatUtc("%Y-%m-%d %H:%M:%S") << " UTC\n"
+                 << "Time:    " << FormatUtc(UtcFormat::Report) << " UTC\n"
                  << "Process: " << ProcessId() << "\n\n"
                  << "Reason:\n" << reason << "\n\n"
                  << "Stack trace:\n" << (trace.empty() ? "Not available." : trace) << '\n';
