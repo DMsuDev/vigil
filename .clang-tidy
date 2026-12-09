@@ -39,7 +39,6 @@ Checks:
 - bugprone-*
 - -bugprone-easily-swappable-parameters
 - -bugprone-exception-escape               # False positives on STL container move constructors (std::map, std::vector).
-- -bugprone-throwing-static-initialization # Only fails on OOM at startup; noisy with STL globals.
 - -bugprone-empty-catch                    # Allow empty catch blocks, e.g., in destructors. (Many functions must not throw)
 - clang-analyzer-*
 - -clang-analyzer-optin.performance.Padding

@@ -62,7 +62,16 @@ bool g_AsyncPoolReady = false;
 detail::HooksRegistry g_Hooks;
 
 Shared<Logger> g_MainLogger;
-std::unordered_map<std::string, Shared<Logger>> g_NamedLoggers;
+
+using NamedLoggerMap = std::unordered_map<std::string, Shared<Logger>>;
+
+// Construct-on-first-use to avoid throwing static initialization before main().
+// Cleared explicitly during LogSystem::Shutdown().
+NamedLoggerMap& NamedLoggers()
+{
+    static NamedLoggerMap loggers;
+    return loggers;
+}
 
 // Shared file sink created during Init() so all loggers write to the same file.
 spdlog::sink_ptr g_SharedFileSink;
@@ -322,12 +331,13 @@ namespace {
 auto AllSpdLoggers()
 {
     std::vector<Shared<spdlog::logger>> loggers;
-    loggers.reserve(1 + g_NamedLoggers.size());
+    auto& namedLoggers = NamedLoggers();
+    loggers.reserve(1 + namedLoggers.size());
 
     if (g_MainLogger)
         loggers.push_back(g_MainLogger->Impl().SpdLogger());
 
-    for (auto& [_, handle] : g_NamedLoggers)
+    for (auto& [_, handle] : namedLoggers)
         if (handle)
             loggers.push_back(handle->Impl().SpdLogger());
 
@@ -417,7 +427,7 @@ void LogSystem::Shutdown()
 
         spdlog::shutdown();
         g_MainLogger.reset();
-        g_NamedLoggers.clear();
+        NamedLoggers().clear();
         g_ConsoleSink.reset();
         g_SharedFileSink.reset();
         g_LogDir.clear();
@@ -503,7 +513,8 @@ Logger& LogSystem::Create(const LoggerConfig& config)
         throw std::invalid_argument(
             "[Vigil] LogSystem::Create() requires a non-empty logger name.");
 
-    if (auto it = g_NamedLoggers.find(config.Name); it != g_NamedLoggers.end())
+    auto& namedLoggers = NamedLoggers();
+    if (auto it = namedLoggers.find(config.Name); it != namedLoggers.end())
         return *it->second;
 
     // A dedicated file exists only if one was requested explicitly.
@@ -518,7 +529,7 @@ Logger& LogSystem::Create(const LoggerConfig& config)
     auto impl = CreateLoggerImpl(config.Name, g_ConsoleSink, fileSink, async, config.Level);
     g_Hooks.AttachSinkTo(impl->SpdLogger());
 
-    auto [it, _] = g_NamedLoggers.emplace(config.Name, CreateShared<Logger>(impl));
+    auto [it, _] = namedLoggers.emplace(config.Name, CreateShared<Logger>(impl));
     return *it->second;
 }
 
@@ -527,11 +538,12 @@ void LogSystem::Remove(std::string_view name)
     std::scoped_lock lock(g_Mutex);
     if (!IsInitialized()) return;
 
-    auto it = g_NamedLoggers.find(std::string{name});
-    if (it == g_NamedLoggers.end()) return;
+    auto& namedLoggers = NamedLoggers();
+    auto it = namedLoggers.find(std::string{name});
+    if (it == namedLoggers.end()) return;
 
     spdlog::drop(std::string{name});
-    g_NamedLoggers.erase(it);
+    namedLoggers.erase(it);
 }
 
 void LogSystem::SetMain(std::string_view name)
@@ -539,15 +551,16 @@ void LogSystem::SetMain(std::string_view name)
     std::scoped_lock lock(g_Mutex);
     if (!IsInitialized()) return;
 
-    auto it = g_NamedLoggers.find(std::string{name});
-    if (it == g_NamedLoggers.end()) return;
+    auto& namedLoggers = NamedLoggers();
+    auto it = namedLoggers.find(std::string{name});
+    if (it == namedLoggers.end()) return;
 
     // Unregister the old main so its name can be reused.
     if (g_MainLogger)
         spdlog::drop(std::string{g_MainLogger->GetName()});
 
     g_MainLogger = std::move(it->second);
-    g_NamedLoggers.erase(it);
+    namedLoggers.erase(it);
     spdlog::set_default_logger(g_MainLogger->Impl().SpdLogger());
 }
 
@@ -572,8 +585,9 @@ Logger& LogSystem::Get(std::string_view name)
     std::scoped_lock lock(g_Mutex);
     ThrowIfNotInitialized("Get");
 
-    auto it = g_NamedLoggers.find(std::string{name});
-    if (it != g_NamedLoggers.end())
+    auto& namedLoggers = NamedLoggers();
+    auto it = namedLoggers.find(std::string{name});
+    if (it != namedLoggers.end())
         return *it->second;
 
     throw std::runtime_error("[Vigil] Logger not found: " + std::string{name});
@@ -584,8 +598,9 @@ Logger* LogSystem::Find(std::string_view name)
     std::scoped_lock lock(g_Mutex);
     if (!IsInitialized()) return nullptr;
 
-    auto it = g_NamedLoggers.find(std::string{name});
-    return it != g_NamedLoggers.end() ? it->second.get() : nullptr;
+    auto& namedLoggers = NamedLoggers();
+    auto it = namedLoggers.find(std::string{name});
+    return it != namedLoggers.end() ? it->second.get() : nullptr;
 }
 
 //==============================================================================
@@ -601,7 +616,7 @@ void LogSystem::SetGlobalLevel(LogLevel level)
         if (!IsInitialized()) return;
 
         old = UpdateLevel(g_MainLogger->Impl(), level);
-        for (auto& [_, handle] : g_NamedLoggers)
+        for (auto& [_, handle] : NamedLoggers())
             UpdateLevel(handle->Impl(), level);
 
         cb = g_Hooks.Hooks.OnLevelChange;
@@ -620,7 +635,7 @@ void LogSystem::SetGlobalFileLevel(LogLevel level)
     if (g_SharedFileSink)
         g_SharedFileSink->set_level(spdLevel);
 
-    for (auto& [_, handle] : g_NamedLoggers)
+    for (auto& [_, handle] : NamedLoggers())
     {
         auto sink = handle->Impl().FileSink();
         if (sink && sink != g_SharedFileSink)
@@ -648,8 +663,9 @@ void LogSystem::SetLevel(std::string_view name, LogLevel level)
         std::scoped_lock lock(g_Mutex);
         if (!IsInitialized()) return;
 
-        auto it = g_NamedLoggers.find(std::string{name});
-        if (it == g_NamedLoggers.end()) return;
+        auto& namedLoggers = NamedLoggers();
+        auto it = namedLoggers.find(std::string{name});
+        if (it == namedLoggers.end()) return;
 
         old = UpdateLevel(it->second->Impl(), level);
         loggerName = it->first;
@@ -674,7 +690,7 @@ void LogSystem::FlushAll()
         g_MainLogger->Flush();
         flushedNames.emplace_back(g_MainLogger->GetName());
 
-        for (auto& [name, logger] : g_NamedLoggers)
+        for (auto& [name, logger] : NamedLoggers())
         {
             logger->Flush();
             flushedNames.emplace_back(name);
@@ -696,8 +712,9 @@ void LogSystem::Flush(std::string_view name)
         std::scoped_lock lock(g_Mutex);
         if (!IsInitialized()) return;
 
-        auto it = g_NamedLoggers.find(std::string{name});
-        if (it == g_NamedLoggers.end()) return;
+        auto& namedLoggers = NamedLoggers();
+        auto it = namedLoggers.find(std::string{name});
+        if (it == namedLoggers.end()) return;
 
         it->second->Flush();
         loggerName = it->first; // copy before lock release: string_view may dangle
