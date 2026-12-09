@@ -4,6 +4,195 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-09
+
+### 🚀 Features
+
+- Add GitHub Actions workflow for coverage reporting ([2b59de7](https://github.com/DMsuDev/vigil/commit/2b59de7940678b9c341fc5c76dd7d51f7525b093))
+
+- Add ASan/UBSan and TSan sanitizer instrumentation options ([4741a89](https://github.com/DMsuDev/vigil/commit/4741a89d975ce9a49da24d8b795b3b75b8850fe1))
+
+- Embed application icon and version metadata on Windows ([a12ba48](https://github.com/DMsuDev/vigil/commit/a12ba48b13205f03008ba34966632290cbdf59c9))
+
+  Configure a per-target .rc resource script from resources.rc.in so each example executable embeds vigil.ico and populates its Windows Explorer version properties.
+
+### 🐛 Bug Fixes
+
+- Add warning for coverage support on Emscripten ([083faff](https://github.com/DMsuDev/vigil/commit/083faff47ffac95a65599aa5c9169d8145afab1d))
+
+- Ensure unit test labels are discovered by ctest ([995d0f9](https://github.com/DMsuDev/vigil/commit/995d0f9b566bfaf5308e2369c8d1ed94ddca6945))
+
+  Escape the semicolon in gtest_discover_tests LABELS so both 'vigil' and 'unit' tags are preserved, and use POST_BUILD discovery on native builds so CTest can resolve label filters (-L unit) before test execution.
+
+- Fix gcov counter race conditions and lcov 2.x errors ([ad04f5c](https://github.com/DMsuDev/vigil/commit/ad04f5c1d89446a2bc37f3a879daacf5eadc7dab))
+
+  - Enable -fprofile-update=atomic for GCC in vigil_enable_coverage
+  - Return early when coverage is requested on Emscripten
+  - Adjust lcov capture and extract flags in coverage workflow
+
+- Harden crash pipeline and fix trace address lookup ([2ae1827](https://github.com/DMsuDev/vigil/commit/2ae18279980989acfea289ce1c92136646781b0e))
+
+  - Exit immediately when a crash happens in a forked child (POSIX); the watchdog thread does not exist there, so the process used to hang forever.
+  - Skip the reporting deadline while a debugger is attached.
+  - Format the std::terminate reason into a fixed thread_local buffer so it never allocates with an exhausted heap.
+  - Resolve return addresses at pc - 1 in the POSIX stack trace backend so frames after noreturn calls map to the call site.
+
+- Prevent unused-variable warnings when assertions are disabled ([5570c3a](https://github.com/DMsuDev/vigil/commit/5570c3a752c0fbdadb0af7f2c9142e634dd2d4f3))
+
+  - Introduce VIGIL_INTERNAL_ASSERT_UNUSED using an unevaluated sizeof(decltype(...)) context so disabled assertion macros reference their arguments without runtime execution, side effects, or clang-tidy sizeof-expression diagnostics.
+  - Update VIGIL_ASSERT, VIGIL_ASSERT_MSG, and VIGIL_VERIFY_MSG to consume format arguments safely in non-assert builds.
+  - Suppress false-positive misc-use-internal-linkage diagnostic on ReportAssertFailure definition in src/assert.cpp.
+
+- Guard scoped_example demo helpers behind VIGIL_ENABLE_SCOPED_LOG ([a2be7ab](https://github.com/DMsuDev/vigil/commit/a2be7ab4e983ed78cfed40e77bd094346ac0587c))
+
+  - Wrap internal Demo_* helper definitions in #if defined(VIGIL_ENABLE_SCOPED_LOG) so Release builds with scoped logging disabled do not emit MSVC C4505 unreferenced static function warnings.
+
+- Flatten sanitizer environment variables in workflow matrix ([413b2e5](https://github.com/DMsuDev/vigil/commit/413b2e59dcef6bfaec7f31aa77d3597b9af960a6))
+
+  - Replace the invalid nested matrix.env mapping at step level with explicit ASAN_OPTIONS, UBSAN_OPTIONS, and TSAN_OPTIONS keys in .github/workflows/sanitizers.yml.
+
+- Allow C++ exceptions to reach std::terminate on Windows ([09a9998](https://github.com/DMsuDev/vigil/commit/09a9998618e73c97f62ffd11f4a0c67427e563da))
+
+  Clang on Windows routes unhandled exceptions thrown from noexcept functions through the structured exception filter with code 0xE06D7363 before invoking the CRT termination handler. Ignoring this exception code in OnUnhandledException lets it propagate properly to std::terminate.
+
+- Replace __COUNTER__ with __LINE__ in scoped logging macros ([ec66260](https://github.com/DMsuDev/vigil/commit/ec66260f0d0ebc5e53b3b08f4f440f61f5841315))
+
+  Modern Clang emits -Wc2y-extensions under -Wpedantic when expanding __COUNTER__ in C++17 mode. Using standard __LINE__ avoids compiler warnings while preserving unique variable names per line.
+
+- Guard DeadlineSeconds to avoid unused-const-variable warning on Web ([f624b69](https://github.com/DMsuDev/vigil/commit/f624b6912a7132b08cfe3e9c0fad29d06e06bdde))
+
+- Propagate coverage runtime link options from static targets ([9a0d776](https://github.com/DMsuDev/vigil/commit/9a0d776f354e44eb4fe97c25a43c528ac605066b))
+
+- Throw std::bad_alloc directly in TriggerBadAlloc for cross-platform compatibility ([95f51f7](https://github.com/DMsuDev/vigil/commit/95f51f7b64e490ceecaff5f5b17d56d609016aac))
+
+- Fix shell variable expansion and awk syntax in coverage summary ([8ca7950](https://github.com/DMsuDev/vigil/commit/8ca795073e060eefaa06993c2853f7eb2829c7da))
+
+- Throw std::bad_alloc on non-Windows platforms in TriggerBadAlloc ([b8446d9](https://github.com/DMsuDev/vigil/commit/b8446d9c7b18ddb756259a1a406e405c4db7504a))
+
+- Resolve caller boundary dynamically via return address ([ae33fb9](https://github.com/DMsuDev/vigil/commit/ae33fb924bbf25a41e618fa62726d3bcc8b79a83))
+
+  Replace hard-coded frame skip offsets with caller return-address boundary matching so stack traces remain accurate under LTO, ASan, and TSan.
+
+  - Mark StackTrace::Capture and CaptureAndFormat as noinline to preserve a stable caller frame
+  - Capture caller return addresses portably, stripping ARM64 PAC bits on Clang/GCC
+  - Add SliceFromBoundary helper to trim internal and sanitizer runtime frames cleanly
+  - Guard POSIX headers with platform and __has_include checks and rename Windows backend to stack_trace_win32.cpp
+  - Register private trace headers in CMake internal_headers file set
+
+### 🚜 Refactor
+
+- Scope clang-tidy per target via explicit helpers ([ef70d30](https://github.com/DMsuDev/vigil/commit/ef70d300f7f9015499fc7c449f6a25963c29c8d6))
+
+  Previously, setting CMAKE_CXX_CLANG_TIDY globally caused static analysis to run on third-party dependencies unless manually cleared.
+
+  - Add vigil_configure_clang_tidy() to validate .clang-tidy and cache the command without setting CMAKE_CXX_CLANG_TIDY.
+  - Add vigil_enable_clang_tidy() and apply it only to vigil, vigil_tests, and examples.
+  - Disable clang-analyzer-optin.core.EnumCastOutOfRange in .clang-tidy for MSVC std::filesystem false positives.
+
+- Isolate third-party headers as SYSTEM without overriding flags ([32ce669](https://github.com/DMsuDev/vigil/commit/32ce669efe122a8b3c1805cab8b203d19eefc869))
+
+  Avoid MSVC warning D9025 and ensure header-only or imported dependencies have their include paths treated as system headers by compilers and clang-tidy.
+
+  - Promote INTERFACE_INCLUDE_DIRECTORIES to SYSTEM in vigil_disable_third_party_warnings() and remove the -w and /W0 flag overrides.
+  - Clear CXX_CLANG_TIDY on compiled third-party targets.
+  - Apply vigil_disable_third_party_warnings() to vigil::libbacktrace and GoogleTest.
+
+- Apply runtime sanitizers globally across the build tree ([186083a](https://github.com/DMsuDev/vigil/commit/186083afb4d3221376dbf2304fdf2f32e4cfc83e))
+
+  Instrument static dependencies (fmt, spdlog, gtest) alongside Vigil targets so the entire build shares the same STL ABI annotations and avoids MSVC LNK2038.
+
+  - Replace per-target vigil_enable_sanitizers() with global vigil_configure_sanitizers() before adding subdirectories.
+  - Remove per-target sanitizer calls from src/ and tests/unit/.
+  - Log status messages when sanitizers or code coverage are enabled.
+
+- Remove unused internal sink helpers ([0ddbc27](https://github.com/DMsuDev/vigil/commit/0ddbc27cdbf6aefc4f939e7219d3b1597ba0740d))
+
+  - Remove dead CallbackSink::HasCallback() method
+  - Remove unused LoggerImpl::ConsoleSink() getter and member
+  - Remove unused LoggerImpl::AttachSink() test helper in favor of LogHooks
+
+- Guard stack trace formatting headers under VIGIL_ENABLE_STACK_TRACE ([07f8624](https://github.com/DMsuDev/vigil/commit/07f86247434cf79d05b1bf2862b712eab932ae81))
+
+- Replace format string parameter with UtcFormat enum to satisfy -Wformat-nonliteral ([957dea2](https://github.com/DMsuDev/vigil/commit/957dea2e8c2e9048feaf4c838541e4a865e63108))
+
+- Replace throwing static globals with construct-on-first-use ([2c0fa68](https://github.com/DMsuDev/vigil/commit/2c0fa68578a1cb1616ff3fa52cc14338414b4f7d))
+
+  Move process-wide global objects into function-local static accessors to prevent uncaught exceptions before main() and re-enable clang-tidy check.
+
+  - Wrap g_NamedLoggers in NamedLoggers() within LogSystem
+  - Wrap g_State in State() within CrashHandler while keeping its intentional leak for late crashes
+  - Re-enable bugprone-throwing-static-initialization in .clang-tidy
+
+- Store leaked CrashState as a pointer in State() ([d50a625](https://github.com/DMsuDev/vigil/commit/d50a62593dbfa39c5f6007ec501b17dc3386f060))
+
+### 🛠️ Build System
+
+- Add ASan and TSan presets across platforms ([e2000fc](https://github.com/DMsuDev/vigil/commit/e2000fc2d2f2324646f649d28cd8587379d7c845))
+
+  - Declare VIGIL_ENABLE_COVERAGE, VIGIL_ENABLE_ASAN, and VIGIL_ENABLE_TSAN defaults in the base configure preset.
+  - Add hidden cfg-asan and cfg-tsan mixins and expose Debug/Release configure, build, and test presets for Windows Ninja (ASan), Linux (ASan + UBSan, TSan), and macOS (ASan + UBSan, TSan).
+
+- Add automated coverage report target for Clang and GCC ([b44c4d0](https://github.com/DMsuDev/vigil/commit/b44c4d0d442a5f2a08c7541106e3ea5826328732))
+
+  - Define VIGIL_ENABLE_COVERAGE in vigil_enable_coverage() and register a unified coverage custom target supporting llvm-cov and lcov/genhtml
+  - Propagate VIGIL_ENABLE_COVERAGE to the crash consumer test subproject and relax top-level test validation for subproject builds
+  - Include CTest in root CMakeLists.txt to generate DartConfiguration.tcl
+
+- Add PowerShell runners for Windows and WSL/Linux presets ([bf44981](https://github.com/DMsuDev/vigil/commit/bf449816694e8221882966104f3d281fcefeb004))
+
+  - Add shared runner helpers and JUnit reporting in build-test-common.ps1
+  - Add matrix, Windows, WSL/Linux, and consumer crash test runners
+  - Add coverage.ps1 to generate local LLVM HTML coverage reports
+
+### 🔧 Maintenance
+
+- Switch from gcovr to lcov for coverage reporting ([6f284d6](https://github.com/DMsuDev/vigil/commit/6f284d63f22c095e0d27f6f3e467c46494b41cdf))
+
+- Add ASan+UBSan and TSan GitHub Actions workflow ([6ffea10](https://github.com/DMsuDev/vigil/commit/6ffea1017a050d91b0a6442a39790d14ada0777f))
+
+- Flush LLVM profile counters before abrupt process termination ([1fb8be7](https://github.com/DMsuDev/vigil/commit/1fb8be71617cf71c714cdd074793b50e8d8c5d86))
+
+  Death tests and crash handlers terminate child processes via std::abort(), _exit(), or TerminateProcess(), bypassing atexit handlers where Clang normally writes profile data.
+
+  - Add VIGIL_FLUSH_COVERAGE() macro wrapping __llvm_profile_write_file() under Clang coverage builds
+  - Flush coverage data in ReportAssertFailure() before calling std::abort()
+  - Flush coverage data in HardExit() before terminating crashed processes
+
+- Expand coverage for stack traces, symbol utils, and logging edge cases ([a756dab](https://github.com/DMsuDev/vigil/commit/a756dab5eaf33f5235454a3a7452507e3c5e08ef))
+
+  - Add white-box tests for StackTrace capture, frame skipping, symbol simplification, and boilerplate trimming
+  - Add unit tests for path/symbol utilities, console/debugger queries, and pre-install CrashHandler state
+  - Cover SourceLocation accessors, initialized logger assertion reports, LogLevel::ToString(), invalid file sink paths, adaptive ScopedLogger timing, and uninitialized rate limiters
+
+- Standardize on ubuntu-24.04 runners and add coverage and sanitizer presets ([cb8a74f](https://github.com/DMsuDev/vigil/commit/cb8a74fd894efa34183ea38cf718b08e59c98ca9))
+
+  - Pin GitHub Actions Linux jobs to ubuntu-24.04 and pass generic x86-64 tuning flags in release builds
+  - Add coverage and CI sanitizer presets across Windows, Linux, and macOS in CMakePresets.json
+
+- Use linux-coverage preset and CMake coverage target ([8243d54](https://github.com/DMsuDev/vigil/commit/8243d54f3825b791d5a01da77a32461a408abd20))
+
+- Prevent tail-call optimization and skip symbol assertions without PDB ([4ef75a9](https://github.com/DMsuDev/vigil/commit/4ef75a9a51fd261907a07a2169eef0e1238a74ce))
+
+- Use EXPECT_DEATH_IF_SUPPORTED for Emscripten compatibility ([2fdd6f4](https://github.com/DMsuDev/vigil/commit/2fdd6f4ed9da02ede4a8eafaed9c1a47f76a5d94))
+
+- Compare frame count instead of return addresses in FramesToSkip test [skip ci] ([e210206](https://github.com/DMsuDev/vigil/commit/e2102062cee2462c51cf3db9791d2fc16c2e9625))
+
+- Relax frame count assertion to EXPECT_LT in FramesToSkip test ([635d301](https://github.com/DMsuDev/vigil/commit/635d301e6f18602601bffe8fb7fb0cadbfd0c23a))
+
+- Enhance FramesToSkip test to validate inner frame omission ([cf99099](https://github.com/DMsuDev/vigil/commit/cf9909976a0376071296985138703ae47dca472f))
+
+- Skip frame assertion under sanitizers [skip ci] ([7736af1](https://github.com/DMsuDev/vigil/commit/7736af12c064b0f8102a7b43413c0973997486c5))
+
+- Remove static test environment init and enable sanitizer skip tests ([570e1ee](https://github.com/DMsuDev/vigil/commit/570e1ee3a21ef500ee8402af0ed31336ceee4974))
+
+  Replace static-init GoogleTest environment registration with an explicit main() entry point and validate frame skipping under sanitizers.
+
+  - Add custom test_main.cpp and unlink GTest::gtest_main
+  - Convert kLogDir to constexpr char[] to eliminate non-trivial static storage
+  - Re-enable FramesToSkipOmitsInnermostFrames under ASan and TSan builds
+
+- Update compiler checks for caller address definition ([62992a9](https://github.com/DMsuDev/vigil/commit/62992a916e63e784cbd18764440a1333170eaada))
+
 ## [0.10.1] - 2026-12-06
 
 ### 🐛 Bug Fixes
