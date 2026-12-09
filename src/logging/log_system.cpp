@@ -307,7 +307,6 @@ Shared<detail::LoggerImpl> CreateLoggerImpl(
 
     return CreateShared<detail::LoggerImpl>(
         std::move(spdLogger),
-        std::move(consoleSink),
         std::move(fileSink));
 }
 

@@ -9,10 +9,8 @@
 namespace vigil::detail {
 
 LoggerImpl::LoggerImpl(Shared<spdlog::logger> logger,
-                       spdlog::sink_ptr       consoleSink,
                        spdlog::sink_ptr       fileSink)
     : m_Logger(std::move(logger))
-    , m_ConsoleSink(std::move(consoleSink))
     , m_FileSink(std::move(fileSink))
 {}
 
@@ -36,11 +34,6 @@ void LoggerImpl::Flush()
     m_Logger->flush();
 }
 
-void LoggerImpl::AttachSink(spdlog::sink_ptr sink)
-{
-    m_Logger->sinks().push_back(std::move(sink));
-}
-
 Shared<spdlog::logger> LoggerImpl::SpdLogger() const noexcept
 {
     return m_Logger;
@@ -49,11 +42,6 @@ Shared<spdlog::logger> LoggerImpl::SpdLogger() const noexcept
 spdlog::sink_ptr LoggerImpl::FileSink() const noexcept
 {
     return m_FileSink;
-}
-
-spdlog::sink_ptr LoggerImpl::ConsoleSink() const noexcept
-{
-    return m_ConsoleSink;
 }
 
 std::string_view LoggerImpl::Name() const noexcept
