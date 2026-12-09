@@ -13,21 +13,15 @@
 // frame skipping, and backend address resolution.
 
 #include "trace/stack_trace.h"
+#include "trace/detail/stack_trace_backend.h"
 #include "vigil/detail/compiler_attributes.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
-
-#if VIGIL_HAS_FEATURE(address_sanitizer) || VIGIL_HAS_FEATURE(thread_sanitizer)
-    #define VIGIL_TEST_SANITIZER_ACTIVE 1
-#endif
-
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-    #define VIGIL_TEST_SANITIZER_ACTIVE 1
-#endif
 
 using namespace vigil;
 
@@ -64,6 +58,21 @@ VIGIL_FORCE_INLINE std::string CaptureFromInlinedFunction()
 // Call stack capture & depth controls
 // =============================================================================
 
+TEST(StackTraceInternalTest, CaptureBudgetSaturatesWithoutOverflow)
+{
+    EXPECT_EQ(
+        detail::CaptureOffset(
+            std::numeric_limits<unsigned>::max(),
+            2u),
+        detail::kMaxCaptureDepth);
+    EXPECT_EQ(
+        detail::CaptureBudget(
+            0u,
+            std::numeric_limits<unsigned>::max(),
+            detail::kInternalFrameMargin),
+        detail::kMaxCaptureDepth);
+}
+
 TEST(StackTraceInternalTest, CaptureContainsCallerSymbols)
 {
     const auto frames = OuterFrameCapture(0);
@@ -91,9 +100,7 @@ TEST(StackTraceInternalTest, CaptureContainsCallerSymbols)
 
 TEST(StackTraceInternalTest, FramesToSkipOmitsInnermostFrames)
 {
-#if defined(VIGIL_TEST_SANITIZER_ACTIVE)
-    GTEST_SKIP() << "Sanitizer runtime frames make exact frame skipping unreliable.";
-#elif defined(VIGIL_ENABLE_STACK_TRACE)
+#if defined(VIGIL_ENABLE_STACK_TRACE)
     const auto allFrames     = OuterFrameCapture(0);
     const auto skippedFrames = OuterFrameCapture(1);
 
@@ -101,8 +108,7 @@ TEST(StackTraceInternalTest, FramesToSkipOmitsInnermostFrames)
     ASSERT_FALSE(skippedFrames.empty());
 
     // Skipping 1 physical frame must produce a shallower trace and omit
-    // InnerFrameCapture when symbols are available, even when inlining or
-    // sanitizer runtimes alter exact frame counts.
+    // InnerFrameCapture, regardless of inline expansion or sanitizer runtimes.
     EXPECT_LT(skippedFrames.size(), allFrames.size());
 
     const std::string formatted = StackTrace::Format(skippedFrames);

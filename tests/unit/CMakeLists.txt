@@ -66,7 +66,6 @@ target_link_libraries(vigil_tests
   PRIVATE
     vigil::vigil
     GTest::gtest
-    GTest::gtest_main
 )
 
 target_include_directories(vigil_tests
