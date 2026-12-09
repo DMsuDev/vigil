@@ -112,6 +112,9 @@ constexpr std::size_t kPointerWidth = sizeof(void*) * 2;
 
 std::vector<StackFrame> StackTrace::Capture(unsigned framesToSkip, unsigned maxFrames)
 {
+    // TODO: Improve this API by capturing the caller boundary with
+    // __builtin_return_address(0) (or a platform equivalent) instead of
+    // compensating for implementation-specific frames with hard-coded offsets.
     constexpr unsigned kOwnFrames = 1u; // Capture() itself adds one frame/level to skip
     const unsigned skip = (framesToSkip <= std::numeric_limits<unsigned>::max() - kOwnFrames)
                         ? framesToSkip + kOwnFrames
