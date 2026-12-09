@@ -79,6 +79,15 @@ The format is based on [Conventional Commits](https://www.conventionalcommits.or
   - Guard POSIX headers with platform and __has_include checks and rename Windows backend to stack_trace_win32.cpp
   - Register private trace headers in CMake internal_headers file set
 
+- Flush gcov profile counters before abrupt process exit [skip ci] ([41ba262](https://github.com/DMsuDev/vigil/commit/41ba262e9ef620de0e8be2c04c6e965f65400d3c))
+
+  Add __gcov_dump() and __gcov_reset() to VIGIL_FLUSH_COVERAGE() under GCC coverage builds so death tests and crash handlers persist execution counters before terminating via std::abort() or _exit().
+
+- Match nested directories recursively in lcov extraction ([b271973](https://github.com/DMsuDev/vigil/commit/b27197324cca7862cdbe9fea88da4390f2b6a698))
+
+  - Use '**' glob patterns for src/ and include/ in lcov --extract so lcov 2.x captures nested detail/ headers and implementation files.
+  - Remove stale .info files before running tests and ignore benign gcov, empty, and inconsistent warnings during capture and extraction.
+
 ### 🚜 Refactor
 
 - Scope clang-tidy per target via explicit helpers ([ef70d30](https://github.com/DMsuDev/vigil/commit/ef70d300f7f9015499fc7c449f6a25963c29c8d6))
@@ -192,6 +201,8 @@ The format is based on [Conventional Commits](https://www.conventionalcommits.or
   - Re-enable FramesToSkipOmitsInnermostFrames under ASan and TSan builds
 
 - Update compiler checks for caller address definition ([62992a9](https://github.com/DMsuDev/vigil/commit/62992a916e63e784cbd18764440a1333170eaada))
+
+- Add WSL Linux coverage runner script ([981e649](https://github.com/DMsuDev/vigil/commit/981e64926f010b7af4a36aa53ac19a170d5e7335))
 
 ## [0.10.1] - 2026-12-06
 
