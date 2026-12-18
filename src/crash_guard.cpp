@@ -223,10 +223,16 @@ void WakeWatchdog() noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
     if (!SetEvent(State().wake)) HardExit();
-#elif defined(VIGIL_PLATFORM_MACOS)
-    if (sem_post(State().wake) != 0) HardExit();
 #else
-    if (sem_post(&State().wake) != 0) HardExit();
+    // Two waiters: the watchdog and the deadline thread.
+    for (int waiter = 0; waiter < 2; ++waiter)
+    {
+    #if defined(VIGIL_PLATFORM_MACOS)
+        if (sem_post(State().wake) != 0) HardExit();
+    #else
+        if (sem_post(&State().wake) != 0) HardExit();
+    #endif
+    }
 #endif
 }
 
@@ -269,14 +275,19 @@ void ArmDeadline() noexcept
 
 #else
 
-void ArmDeadline() noexcept
+// Started by Install() and woken together with the watchdog. A thread rather than
+// alarm(): an application that blocks or handles SIGALRM cannot disable it.
+[[noreturn]] void DeadlineMain() noexcept
 {
-    struct sigaction action{};
-    action.sa_handler = [](int) { HardExit(); };
-    sigemptyset(&action.sa_mask);
+    WaitForCrash();
 
-    if (sigaction(SIGALRM, &action, nullptr) != 0) HardExit();
-    alarm(Constants::DeadlineSeconds);
+    // A developer with a debugger needs time to inspect.
+    if (State().debuggerAtInstall)
+        Park();
+
+    timespec remaining{ static_cast<time_t>(Constants::DeadlineSeconds), 0 };
+    while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR) {}
+    HardExit();
 }
 
 #endif
@@ -617,9 +628,11 @@ std::string WriteReport(const char* reason, const std::string& trace,
 {
     WaitForCrash();
 
+#if defined(VIGIL_PLATFORM_WINDOWS)
     // The deadline guards against hangs; a developer with a debugger needs time to inspect.
     if (!State().debuggerAtInstall)
         ArmDeadline();
+#endif
 
     Report();
 }
@@ -647,6 +660,9 @@ void StartWatchdog()
 #endif
 
     std::thread(WatchdogMain).detach();
+#if !defined(VIGIL_PLATFORM_WINDOWS)
+    std::thread(DeadlineMain).detach();
+#endif
 }
 
 #endif // !defined(VIGIL_PLATFORM_WEB)

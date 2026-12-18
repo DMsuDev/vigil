@@ -115,6 +115,19 @@ set_tests_properties("vigil_crash::async_log" PROPERTIES
   TIMEOUT 10
   LABELS "vigil;crash")
 
+if(NOT WIN32)
+  # The callback hangs and the application blocks SIGALRM: only a deadline that
+  # does not rely on SIGALRM ends the process before the CTest timeout.
+  add_test(NAME "vigil_crash::deadline_sigalrm_blocked"
+    COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" deadline_sigalrm_blocked)
+
+  set_tests_properties("vigil_crash::deadline_sigalrm_blocked" PROPERTIES
+    FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+    PASS_REGULAR_EXPRESSION "report=.*crash_[0-9_]+\\.txt"
+    TIMEOUT 10
+    LABELS "vigil;crash")
+endif()
+
 # Without HandleAllocationFailure, Install() must leave std::bad_alloc catchable.
 add_test(NAME "vigil_crash::bad_alloc_recover"
   COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" bad_alloc_recover)
