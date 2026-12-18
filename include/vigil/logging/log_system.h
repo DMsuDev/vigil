@@ -26,11 +26,14 @@
 #include <string_view>
 #include <utility>
 
-// Internal guard to ensure the logging system is initialized before proceeding.
-#define VIGIL_LOG_GUARD()                          \
-    do {                                           \
-        if (!::vigil::detail::EnsureInitialized()) \
-            return;                                \
+// Internal: runs `call` on a snapshot of the main logger. The snapshot keeps the
+// logger alive for the whole call, even if another thread runs SetMain() or Shutdown().
+#define VIGIL_WITH_MAIN(call)                                  \
+    do {                                                       \
+        if (auto vigilMain_ = ::vigil::detail::AcquireMain()) \
+            vigilMain_->call;                                  \
+        else                                                   \
+            ::vigil::detail::WarnUninitializedOnce();          \
     } while (0)
 
 /**
@@ -373,6 +376,10 @@ namespace detail {
     /// @internal Emits a warning if the logging system is not initialized.
     VIGIL_API VIGIL_NOINLINE void WarnUninitializedOnce() noexcept;
 
+    /// @internal Returns the current main logger, or null if LogSystem is not initialized.
+    /// The caller's copy keeps the logger alive after SetMain() or Shutdown() replace it.
+    [[nodiscard]] VIGIL_API Shared<Logger> AcquireMain() noexcept;
+
     /// @internal Ensures the logging system is initialized, emitting a warning if not.
     [[nodiscard]] inline bool EnsureInitialized() noexcept
     {
@@ -400,32 +407,32 @@ namespace detail {
 
 /// @brief Logs a message verbatim at Trace severity through the main logger.
 /// @param message Message to emit.
-inline void Trace(std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Trace(message); }
+inline void Trace(std::string_view message) { VIGIL_WITH_MAIN(Trace(message)); }
 
 /// @brief Logs a message verbatim at Debug severity through the main logger.
 /// @param message Message to emit.
-inline void Debug(std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Debug(message); }
+inline void Debug(std::string_view message) { VIGIL_WITH_MAIN(Debug(message)); }
 
 /// @brief Logs a message verbatim at Info severity through the main logger.
 /// @param message Message to emit.
-inline void Info(std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Info(message); }
+inline void Info(std::string_view message) { VIGIL_WITH_MAIN(Info(message)); }
 
 /// @brief Logs a message verbatim at Warn severity through the main logger.
 /// @param message Message to emit.
-inline void Warn(std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Warn(message); }
+inline void Warn(std::string_view message) { VIGIL_WITH_MAIN(Warn(message)); }
 
 /// @brief Logs a message verbatim at Error severity through the main logger.
 /// @param message Message to emit.
-inline void Error(std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Error(message); }
+inline void Error(std::string_view message) { VIGIL_WITH_MAIN(Error(message)); }
 
 /// @brief Logs a message verbatim at Critical severity through the main logger.
 /// @param message Message to emit.
-inline void Critical(std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Critical(message); }
+inline void Critical(std::string_view message) { VIGIL_WITH_MAIN(Critical(message)); }
 
 /// @brief Logs a message verbatim at the selected severity through the main logger.
 /// @param level Severity level for the message.
 /// @param message Message to emit.
-inline void Log(LogLevel level, std::string_view message) { VIGIL_LOG_GUARD(); LogSystem::Main().Log(level, message); }
+inline void Log(LogLevel level, std::string_view message) { VIGIL_WITH_MAIN(Log(level, message)); }
 
 /// @brief Formats and logs a message at Trace severity through the main logger.
 /// @param message Format string.
@@ -433,8 +440,7 @@ inline void Log(LogLevel level, std::string_view message) { VIGIL_LOG_GUARD(); L
 template <typename... Args>
 void Trace(detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Trace(message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Trace(message, std::forward<Args>(args)...));
 }
 
 /// @brief Formats and logs a message at Debug severity through the main logger.
@@ -443,8 +449,7 @@ void Trace(detail::FormatString<Args...> message, Args&&... args)
 template <typename... Args>
 void Debug(detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Debug(message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Debug(message, std::forward<Args>(args)...));
 }
 
 /// @brief Formats and logs a message at Info severity through the main logger.
@@ -453,8 +458,7 @@ void Debug(detail::FormatString<Args...> message, Args&&... args)
 template <typename... Args>
 void Info(detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Info(message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Info(message, std::forward<Args>(args)...));
 }
 
 /// @brief Formats and logs a message at Warn severity through the main logger.
@@ -463,8 +467,7 @@ void Info(detail::FormatString<Args...> message, Args&&... args)
 template <typename... Args>
 void Warn(detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Warn(message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Warn(message, std::forward<Args>(args)...));
 }
 
 /// @brief Formats and logs a message at Error severity through the main logger.
@@ -473,8 +476,7 @@ void Warn(detail::FormatString<Args...> message, Args&&... args)
 template <typename... Args>
 void Error(detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Error(message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Error(message, std::forward<Args>(args)...));
 }
 
 /// @brief Formats and logs a message at Critical severity through the main logger.
@@ -483,8 +485,7 @@ void Error(detail::FormatString<Args...> message, Args&&... args)
 template <typename... Args>
 void Critical(detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Critical(message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Critical(message, std::forward<Args>(args)...));
 }
 
 /// @brief Formats and logs a message at the selected severity through the main logger.
@@ -494,15 +495,14 @@ void Critical(detail::FormatString<Args...> message, Args&&... args)
 template <typename... Args>
 void Log(LogLevel level, detail::FormatString<Args...> message, Args&&... args)
 {
-    VIGIL_LOG_GUARD();
-    LogSystem::Main().Log(level, message, std::forward<Args>(args)...);
+    VIGIL_WITH_MAIN(Log(level, message, std::forward<Args>(args)...));
 }
 
 /** @} */
 
 } // namespace vigil
 
-#undef VIGIL_LOG_GUARD
+#undef VIGIL_WITH_MAIN
 
 // ============================================================================
 // Main Logger Macros

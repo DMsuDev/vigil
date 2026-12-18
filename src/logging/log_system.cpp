@@ -68,7 +68,21 @@ std::atomic<std::thread::id> g_AsyncWorkerId{};
 
 detail::HooksRegistry g_Hooks;
 
+// Written only while holding g_Mutex, then g_MainMutex. AcquireMain() reads it under
+// g_MainMutex alone, so logging through the main logger never waits on g_Mutex.
 Shared<Logger> g_MainLogger;
+std::mutex     g_MainMutex;
+
+/// @brief Replaces the main logger. The caller holds g_Mutex.
+void PublishMain(Shared<Logger> logger)
+{
+    {
+        std::scoped_lock lock(g_MainMutex);
+        g_MainLogger.swap(logger);
+    }
+    // `logger` now holds the previous main, released outside the lock. Threads
+    // that took a snapshot with AcquireMain() keep it alive until they finish.
+}
 
 using NamedLoggerMap = std::unordered_map<std::string, Shared<Logger>>;
 
@@ -158,6 +172,12 @@ void ChangeLevel(LoggerImpl& impl, LogLevel level)
     // Fire outside the lock so the callback can call back into LogSystem.
     detail::FireHook<detail::LevelChangeHook>(
         callback, LevelChangeEvent{ loggerName, oldLevel, level });
+}
+
+Shared<Logger> AcquireMain() noexcept
+{
+    std::scoped_lock lock(g_MainMutex);
+    return g_MainLogger;
 }
 
 void DrainAsyncLogging() noexcept
@@ -388,7 +408,7 @@ void LogSystem::Init(const LogSystemConfig& config)
 
         auto impl    = CreateLoggerImpl(mainName, g_ConsoleSink, g_SharedFileSink,
                                         mainAsync, main.Level);
-        g_MainLogger = CreateShared<Logger>(impl);
+        PublishMain(CreateShared<Logger>(impl));
         spdlog::set_default_logger(impl->SpdLogger());
 
         if (mainAsync)
@@ -400,7 +420,7 @@ void LogSystem::Init(const LogSystemConfig& config)
     {
         std::fprintf(stderr, "[Vigil] Log init failed: %s\n", ex.what());
 
-        g_MainLogger.reset();
+        PublishMain(nullptr);
         g_ConsoleSink.reset();
         g_SharedFileSink.reset();
         g_Hooks = {};
@@ -436,7 +456,7 @@ void LogSystem::Shutdown()
         // callback now releases what it captured, even if a Logger outlives Shutdown().
         g_Hooks.Clear();
 
-        g_MainLogger.reset();
+        PublishMain(nullptr);
         NamedLoggers().clear();
         g_ConsoleSink.reset();
         g_SharedFileSink.reset();
@@ -568,7 +588,7 @@ void LogSystem::SetMain(std::string_view name)
     if (g_MainLogger)
         spdlog::drop(std::string{g_MainLogger->GetName()});
 
-    g_MainLogger = std::move(it->second);
+    PublishMain(std::move(it->second));
     namedLoggers.erase(it);
     spdlog::set_default_logger(g_MainLogger->Impl().SpdLogger());
 }
@@ -584,9 +604,11 @@ bool LogSystem::IsInitialized() noexcept
 
 Logger& LogSystem::Main()
 {
-    std::scoped_lock lock(g_Mutex);
-    ThrowIfNotInitialized("Main");
-    return *g_MainLogger;
+    // The registry keeps its own reference, so the result stays valid until the
+    // next SetMain() or Shutdown(), as before.
+    if (const Shared<Logger> main = detail::AcquireMain())
+        return *main;
+    throw std::logic_error("[Vigil] LogSystem::Main() called before Init().");
 }
 
 Logger& LogSystem::Get(std::string_view name)

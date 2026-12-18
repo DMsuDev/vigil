@@ -31,8 +31,10 @@ void LogOncePolicy::LogOnce(const std::string& key, LogLevel level, const std::s
     if (!detail::EnsureInitialized())
         return;
 
-    if (ShouldLog(key))
-        LogSystem::Main().Log(level, "{}", msg);
+    if (!ShouldLog(key))
+        return;
+    if (const Shared<Logger> main = detail::AcquireMain())
+        main->Log(level, "{}", msg);
 }
 
 //==============================================================================
@@ -69,8 +71,10 @@ void LogTTLPolicy::LogTTL(const std::string& key, double ttlSeconds, LogLevel le
     if (!detail::EnsureInitialized())
         return;
 
-    if (ShouldLog(key, ttlSeconds))
-        LogSystem::Main().Log(level, "{}", msg);
+    if (!ShouldLog(key, ttlSeconds))
+        return;
+    if (const Shared<Logger> main = detail::AcquireMain())
+        main->Log(level, "{}", msg);
 }
 
 } // namespace vigil

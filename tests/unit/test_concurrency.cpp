@@ -110,6 +110,34 @@ TEST(ConcurrencyTest, TogglingOnMessageWithAsyncLoggersIsRaceFree)
     EXPECT_GT(delivered.load(), 0);
 }
 
+// SetMain() destroys the previous main logger, as Shutdown() does, but without
+// leaving LogSystem uninitialized (which asserts in builds with VIGIL_ENABLE_ASSERTS).
+TEST(ConcurrencyTest, ReplacingTheMainLoggerWhileLoggingIsSafe)
+{
+    constexpr int kReplacements = 200;
+
+    ScopedRegistry registry;
+
+    std::atomic<bool> start{false};
+    std::atomic<bool> stop{false};
+    auto threads = StartWorkers(start, [&stop](int t) {
+        while (!stop.load())
+            vigil::Info("worker {}", t);
+    });
+
+    start.store(true);
+    for (int i = 0; i < kReplacements; ++i)
+    {
+        const std::string name = "Main" + std::to_string(i);
+        LogSystem::Create(name);
+        LogSystem::SetMain(name);
+    }
+
+    stop.store(true);
+    JoinAll(threads);
+    EXPECT_EQ(LogSystem::Main().GetName(), "Main" + std::to_string(kReplacements - 1));
+}
+
 TEST(ConcurrencyTest, ImmediateSharedFileSinkIsRaceFree)
 {
     constexpr int kLines = 1000;
