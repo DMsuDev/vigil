@@ -9,6 +9,9 @@
 #include "logging/detail/spd_convert.h"
 
 #include <spdlog/sinks/base_sink.h>
+// Compiled spdlog instantiates base_sink only for std::mutex and null_mutex;
+// the definitions are needed here for std::recursive_mutex.
+#include <spdlog/sinks/base_sink-inl.h>
 #include <mutex>
 #include <string>
 
@@ -30,11 +33,16 @@ inline thread_local bool g_InMessageCallback = false;
  * callback and switches the sink's level between trace and off, so loggers
  * skip it cheaply while no callback is set.
  *
+ * The lock is recursive so a synchronous logger can log from inside the
+ * callback: the nested message reaches the other sinks but is not dispatched
+ * to the callback again.
+ *
  * @warning The callback is invoked on the logging thread while the sink lock
- *          is held. Keep it fast and non-blocking. Avoid calling any
- *          LogSystem functions from within the callback.
+ *          is held. Keep it fast and non-blocking. It must not replace the
+ *          hooks (SetOnMessage, SetHooks, ClearHooks), which would destroy the
+ *          running callback.
  */
-class CallbackSink final : public spdlog::sinks::base_sink<std::mutex>
+class CallbackSink final : public spdlog::sinks::base_sink<std::recursive_mutex>
 {
 public:
     explicit CallbackSink(LogMessageCallback callback)
@@ -70,7 +78,8 @@ protected:
      */
     void sink_it_(const spdlog::details::log_msg& msg) override
     {
-        if (!m_Callback) return;
+        // A message logged by the callback itself (synchronous loggers only).
+        if (!m_Callback || g_InMessageCallback) return;
 
         // msg.payload and msg.logger_name are views into spdlog's internal
         // buffers, copy into owned strings before dispatch since the

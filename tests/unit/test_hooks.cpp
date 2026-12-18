@@ -184,6 +184,21 @@ TEST(HooksTest, LevelChangesInsideOnMessageAreAppliedSilently)
     EXPECT_EQ(changes[0].Old, LogLevel::Error);
 }
 
+TEST(HooksTest, LoggingFromOnMessageDoesNotDeadlock)
+{
+    ScopedRegistry registry;
+
+    int calls = 0;
+    LogSystem::SetOnMessage([&calls](const LogMessageEvent&) {
+        ++calls;
+        vigil::Info("inner"); // written to the other sinks, not dispatched again
+    });
+
+    vigil::Info("outer");
+
+    EXPECT_EQ(calls, 1);
+}
+
 TEST(HooksTest, EventsStartWithTraceLevels)
 {
     const LevelChangeEvent event;

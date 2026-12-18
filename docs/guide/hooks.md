@@ -62,7 +62,7 @@ You can register all callbacks at once using `LogSystem::SetHooks(LogHooks)` (fi
 
 ## Important Callback Rules
 
-- **Keep `OnMessage` fast and non-blocking:** It runs on the logging thread while the sink lock is held. Do not call `LogSystem` functions from inside `OnMessage` (calling `Logger::SetLevel()` is safe and applies silently without firing `OnLevelChange`).
+- **Keep `OnMessage` fast and non-blocking:** It runs on the logging thread while the sink lock is held. Calling `Logger::SetLevel()` from it is safe and applies silently without firing `OnLevelChange`. With synchronous loggers it may also log: the nested message goes to the console and file but does not reach `OnMessage` again. With asynchronous loggers it must not log, because every nested message would come back through `OnMessage` on the worker thread. Never replace the hooks (`SetOnMessage`, `SetHooks`, `ClearHooks`) from inside `OnMessage`.
 - **String lifetimes:** `LogMessageEvent` owns its strings (`Message` and `LoggerName`), so you can store them safely. In contrast, `LevelChangeEvent::LoggerName` and `FlushEvent::LoggerName` are `std::string_view`s valid only during the callback; copy them if you need them later.
 - **Reentrancy and exceptions:** `OnLevelChange`, `OnFlush`, and `OnShutdown` run outside the sink lock and may safely call back into `LogSystem`. Recursive invocations on the same thread are suppressed, and any exceptions thrown from these three hooks propagate to the caller (throwing from `OnShutdown` aborts shutdown before teardown begins).
 
