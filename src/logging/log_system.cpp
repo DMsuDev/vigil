@@ -24,6 +24,8 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <functional>
+#include <string_view>
 #include <unordered_map>
 #include <mutex>
 #include <stdexcept>
@@ -84,7 +86,29 @@ void PublishMain(Shared<Logger> logger)
     // that took a snapshot with AcquireMain() keep it alive until they finish.
 }
 
+#if defined(__cpp_lib_generic_unordered_lookup) && __cpp_lib_generic_unordered_lookup >= 201811L
+// C++20: find() takes the string_view directly, without building a std::string.
+struct StringHash
+{
+    using is_transparent = void;
+    std::size_t operator()(std::string_view text) const noexcept
+    {
+        return std::hash<std::string_view>{}(text);
+    }
+};
+using NamedLoggerMap = std::unordered_map<std::string, Shared<Logger>, StringHash, std::equal_to<>>;
+#else
 using NamedLoggerMap = std::unordered_map<std::string, Shared<Logger>>;
+#endif
+
+NamedLoggerMap::iterator FindNamed(NamedLoggerMap& loggers, std::string_view name)
+{
+#if defined(__cpp_lib_generic_unordered_lookup) && __cpp_lib_generic_unordered_lookup >= 201811L
+    return loggers.find(name);
+#else
+    return loggers.find(std::string{name});
+#endif
+}
 
 // Construct-on-first-use to avoid throwing static initialization before main().
 // Cleared explicitly during LogSystem::Shutdown().
@@ -568,7 +592,7 @@ void LogSystem::Remove(std::string_view name)
     if (!IsInitialized()) return;
 
     auto& namedLoggers = NamedLoggers();
-    auto it = namedLoggers.find(std::string{name});
+    auto it = FindNamed(namedLoggers, name);
     if (it == namedLoggers.end()) return;
 
     spdlog::drop(std::string{name});
@@ -581,7 +605,7 @@ void LogSystem::SetMain(std::string_view name)
     if (!IsInitialized()) return;
 
     auto& namedLoggers = NamedLoggers();
-    auto it = namedLoggers.find(std::string{name});
+    auto it = FindNamed(namedLoggers, name);
     if (it == namedLoggers.end()) return;
 
     // Unregister the old main so its name can be reused.
@@ -617,7 +641,7 @@ Logger& LogSystem::Get(std::string_view name)
     ThrowIfNotInitialized("Get");
 
     auto& namedLoggers = NamedLoggers();
-    auto it = namedLoggers.find(std::string{name});
+    auto it = FindNamed(namedLoggers, name);
     if (it != namedLoggers.end())
         return *it->second;
 
@@ -630,7 +654,7 @@ Logger* LogSystem::Find(std::string_view name)
     if (!IsInitialized()) return nullptr;
 
     auto& namedLoggers = NamedLoggers();
-    auto it = namedLoggers.find(std::string{name});
+    auto it = FindNamed(namedLoggers, name);
     return it != namedLoggers.end() ? it->second.get() : nullptr;
 }
 
@@ -695,7 +719,7 @@ void LogSystem::SetLevel(std::string_view name, LogLevel level)
         if (!IsInitialized()) return;
 
         auto& namedLoggers = NamedLoggers();
-        auto it = namedLoggers.find(std::string{name});
+        auto it = FindNamed(namedLoggers, name);
         if (it == namedLoggers.end()) return;
 
         old = UpdateLevel(it->second->Impl(), level);
@@ -744,7 +768,7 @@ void LogSystem::Flush(std::string_view name)
         if (!IsInitialized()) return;
 
         auto& namedLoggers = NamedLoggers();
-        auto it = namedLoggers.find(std::string{name});
+        auto it = FindNamed(namedLoggers, name);
         if (it == namedLoggers.end()) return;
 
         it->second->Flush();
