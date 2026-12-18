@@ -12,9 +12,8 @@ MD013: false
 MD024:
   siblings_only: true
 
-# Allow inline HTML (useful for badges, images, etc.)
-MD033:
-  allowed_elements: [strong, source, div, picture, img, a, br, hr, details, summary, b, td, table, tr, th, p]
+# Allow any inline HTML (badges, centered logos, <picture>, etc.)
+MD033: false
 
 # Allow bare URLs
 MD034: false
