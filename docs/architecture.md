@@ -231,7 +231,7 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 
 ### Logging
 
-- **`g_Mutex` is recursive.** The crash handler can re-enter logging on the same thread while a previous logging call still holds the lock. A plain mutex would deadlock.
+- **`g_Mutex` is recursive.** `SetOnMessage()`, `SetHooks()`, `ClearHooks()` and `Shutdown()` destroy the previous callbacks while holding it, and an object captured by a callback may call `LogSystem` from its destructor. On Emscripten the crash report also runs on the crashing thread and calls `FlushAll()`. A plain mutex would deadlock in both cases.
 - **Reentrant callbacks must not trigger the same hook recursively.** `OnMessage` may call `Logger::SetLevel`, but that change is applied silently to avoid taking the registry lock or dispatching another callback under the sink lock.
 - Level updates, including silent updates from `OnMessage`, use a separate non-recursive level mutex to serialize the old-level read and update. The lock order is registry mutex followed by level mutex; code holding the level mutex must not acquire any other lock. Non-silent updates hold the registry lock during the update, preventing `Shutdown()` from tearing down the logger mid-update. `OnLevelChange` callbacks run unlocked, may execute concurrently, and are not guaranteed to run in change order.
 - **Uninitialized use never throws from free functions and macros.** They print one warning to `stderr` (in every build) and drop the message, and additionally assert in builds with `VIGIL_ENABLE_ASSERTS`. `Create`, `Main`, and `Get` do throw `std::logic_error` because they must return a reference.

@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -197,6 +198,33 @@ TEST(HooksTest, LoggingFromOnMessageDoesNotDeadlock)
     vigil::Info("outer");
 
     EXPECT_EQ(calls, 1);
+}
+
+// Replacing a hook destroys the old callback while the registry lock is held. A
+// captured object may call LogSystem from its destructor, so the lock must be
+// recursive.
+TEST(HooksTest, ACallbackDestructorMayCallLogSystem)
+{
+    ScopedRegistry registry;
+
+    struct CallsLogSystemOnDestruction
+    {
+        bool* Called;
+        ~CallsLogSystemOnDestruction()
+        {
+            if (Called) *Called = LogSystem::Find("missing") == nullptr;
+        }
+    };
+
+    bool called = false;
+    {
+        auto guard = std::make_shared<CallsLogSystemOnDestruction>(CallsLogSystemOnDestruction{ &called });
+        LogSystem::SetOnMessage([guard](const LogMessageEvent&) {});
+    }
+
+    LogSystem::SetOnMessage(nullptr); // destroys the lambda and the guard under the lock
+
+    EXPECT_TRUE(called);
 }
 
 TEST(HooksTest, EventsStartWithTraceLevels)

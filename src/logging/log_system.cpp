@@ -43,9 +43,10 @@ namespace {
 // Protects the logger registry (main logger, named loggers, sinks and hooks)
 // and synchronizes registry operations with initialization and shutdown.
 //
-// Recursive mutex is intentionally used because the engine crash handler may
-// re-enter the logging subsystem on the same thread while a previous logging
-// operation is still holding this lock.
+// Recursive on purpose: replacing or clearing hooks destroys user callbacks while
+// this lock is held, and a captured object may call LogSystem from its destructor
+// (HooksTest.ACallbackDestructorMayCallLogSystem). On Emscripten the crash report
+// also runs on the crashing thread and calls FlushAll().
 std::recursive_mutex g_Mutex;
 
 // Makes "read old level + set new level" atomic. It is separate from g_Mutex
@@ -558,7 +559,7 @@ Logger& LogSystem::Create(std::string_view name)
 {
     LoggerConfig config;
     config.Name = std::string{name};
-    return Create(config); // g_Mutex is recursively acquired inside Create
+    return Create(config); // takes g_Mutex
 }
 
 Logger& LogSystem::Create(const LoggerConfig& config)
