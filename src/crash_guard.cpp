@@ -665,6 +665,12 @@ void AppendReason(char* buffer, std::size_t capacity, const char* text) noexcept
     std::snprintf(buffer + used, capacity - used, "%s", text);
 }
 
+// Installed only with CrashHandlerConfig::HandleAllocationFailure.
+[[noreturn]] void OnNewFailure()
+{
+    SignalCrash("std::bad_alloc / operator new failure", 1);
+}
+
 [[noreturn]] void OnTerminate()
 {
     // No heap here: std::terminate may be running because memory is exhausted.
@@ -703,11 +709,6 @@ void AppendReason(char* buffer, std::size_t capacity, const char* text) noexcept
 [[noreturn]] void OnPureCall()
 {
     SignalCrash("Pure virtual function call", 1);
-}
-
-[[noreturn]] void OnNewFailure()
-{
-    SignalCrash("std::bad_alloc / operator new failure", 1);
 }
 
 [[noreturn]] void OnAbort(int)
@@ -761,6 +762,9 @@ const char* DescribeException(DWORD code) noexcept
     }
 }
 
+// The filter that was active before Install(), normally the CRT's.
+LPTOP_LEVEL_EXCEPTION_FILTER g_PreviousFilter = nullptr;
+
 LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
 {
     if (!info || !info->ExceptionRecord)
@@ -770,6 +774,11 @@ LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
 
     if (code == Constants::ThreadNameException)
         return EXCEPTION_CONTINUE_SEARCH;
+
+    // The CRT's filter makes the exception current and calls std::terminate(), so
+    // OnTerminate() can report its what(). Without it the message is lost.
+    if (code == Constants::CxxExceptionCode && g_PreviousFilter)
+        g_PreviousFilter(info);
 
     // Returning EXCEPTION_EXECUTE_HANDLER here would let the OS kill the process
     // before the watchdog finishes, so every path parks the thread instead.
@@ -786,10 +795,9 @@ void InstallPlatformHandlers()
     _CrtSetReportMode(_CRT_ASSERT, 0);
     _CrtSetReportMode(_CRT_ERROR,  0);
 
-    SetUnhandledExceptionFilter(OnUnhandledException);
+    g_PreviousFilter = SetUnhandledExceptionFilter(OnUnhandledException);
     _set_purecall_handler(&OnPureCall);
     _set_invalid_parameter_handler(&OnInvalidParameter);
-    std::set_new_handler(&OnNewFailure);
 
     // SEH already covers access violations, FPU faults and illegal instructions.
     signal(SIGABRT, &OnAbort);
@@ -877,12 +885,20 @@ std::vector<fs::path> ResolveReportDirs(const fs::path& preferred)
 
 void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirectory)
 {
+    CrashHandlerConfig config;
+    config.Callback        = std::move(callback);
+    config.ReportDirectory = reportDirectory;
+    Install(config);
+}
+
+void CrashHandler::Install(const CrashHandlerConfig& config)
+{
     auto& state = State();
     if (state.installed.exchange(true, std::memory_order_acq_rel))
         return;
 
-    state.callback          = std::move(callback);
-    state.reportDirs        = ResolveReportDirs(reportDirectory);
+    state.callback          = config.Callback;
+    state.reportDirs        = ResolveReportDirs(config.ReportDirectory);
     state.debuggerAtInstall = detail::IsDebuggerAttached();
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
@@ -897,6 +913,9 @@ void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirecto
 
     std::set_terminate(&OnTerminate);
     InstallPlatformHandlers();
+
+    if (config.HandleAllocationFailure)
+        std::set_new_handler(&OnNewFailure);
 }
 
 void CrashHandler::InstallThreadAltStack() noexcept

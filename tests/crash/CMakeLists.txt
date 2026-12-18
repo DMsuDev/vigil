@@ -33,6 +33,7 @@ set(VIGIL_CRASH_TRIGGERS
   terminate
   pure_virtual
   bad_alloc
+  bad_alloc_handler
 )
 
 if(WIN32)
@@ -86,6 +87,7 @@ set(vigil_crash_expect_sigill         "Illegal instruction")
 set(vigil_crash_expect_terminate      "std::terminate")
 set(vigil_crash_expect_pure_virtual   "SIGABRT|std::terminate|Pure virtual")
 set(vigil_crash_expect_bad_alloc      "bad_alloc|bad allocation")
+set(vigil_crash_expect_bad_alloc_handler "operator new failure")
 set(vigil_crash_expect_stack_overflow "Segmentation fault|Stack overflow")
 set(vigil_crash_expect_thread_stack_overflow "Segmentation fault|Stack overflow")
 set(vigil_crash_expect_invalid_param  "invalid parameter")
@@ -110,6 +112,16 @@ add_test(NAME "vigil_crash::async_log"
 set_tests_properties("vigil_crash::async_log" PROPERTIES
   FIXTURES_REQUIRED "vigil_crash_tests_fixture"
   PASS_REGULAR_EXPRESSION "async-drain-marker"
+  TIMEOUT 10
+  LABELS "vigil;crash")
+
+# Without HandleAllocationFailure, Install() must leave std::bad_alloc catchable.
+add_test(NAME "vigil_crash::bad_alloc_recover"
+  COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" bad_alloc_recover)
+
+set_tests_properties("vigil_crash::bad_alloc_recover" PROPERTIES
+  FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+  PASS_REGULAR_EXPRESSION "bad_alloc-recovered"
   TIMEOUT 10
   LABELS "vigil;crash")
 

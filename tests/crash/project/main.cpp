@@ -43,6 +43,8 @@ static void PrintUsage()
         "  pure_virtual   Pure virtual call\n"
         "  bad_alloc      Exhaustive allocation     (std::bad_alloc)\n"
         "  async_log      SIGSEGV with a backed-up async logger\n"
+        "  bad_alloc_recover  Catches a failed operator new and exits normally\n"
+        "  bad_alloc_handler  Failed operator new with HandleAllocationFailure\n"
 #if defined(VIGIL_PLATFORM_WINDOWS)
         "  invalid_param  CRT invalid parameter     (Windows only)\n"
 #endif
@@ -77,7 +79,8 @@ int main(int argc, char* argv[])
     // Install the crash handler before triggering any fault.
     // The CTest harness matches this line (PASS_REGULAR_EXPRESSION) to verify that
     // the handler ran, the report file was written, and the reason is the expected one.
-    vigil::CrashHandler::Install([asyncLog](const vigil::CrashInfo& info) {
+    vigil::CrashHandlerConfig crashConfig;
+    crashConfig.Callback = [asyncLog](const vigil::CrashInfo& info) {
         std::fprintf(stderr, "[CrashConsumer] report=%s reason=%s\n",
                      info.reportPath ? info.reportPath : "(none)", info.reason);
 
@@ -87,7 +90,9 @@ int main(int argc, char* argv[])
                 VIGIL_LOG_INFO("filler message {}", i);
             VIGIL_LOG_CRITICAL("async-drain-marker");
         }
-    });
+    };
+    crashConfig.HandleAllocationFailure = std::strcmp(argv[1], "bad_alloc_handler") == 0;
+    vigil::CrashHandler::Install(crashConfig);
 
     const char* trigger = argv[1];
 
@@ -100,6 +105,12 @@ int main(int argc, char* argv[])
     else if (std::strcmp(trigger, "terminate")      == 0) vigil::crash_triggers::TriggerTerminate();
     else if (std::strcmp(trigger, "pure_virtual")   == 0) vigil::crash_triggers::TriggerPureVirtual();
     else if (std::strcmp(trigger, "bad_alloc")      == 0) vigil::crash_triggers::TriggerBadAlloc();
+    else if (std::strcmp(trigger, "bad_alloc_handler") == 0) vigil::crash_triggers::TriggerOperatorNewFailure();
+    else if (std::strcmp(trigger, "bad_alloc_recover") == 0)
+    {
+        vigil::crash_triggers::RecoverFromBadAlloc();
+        return 0;
+    }
 #if defined(VIGIL_PLATFORM_WINDOWS)
     else if (std::strcmp(trigger, "invalid_param")  == 0) vigil::crash_triggers::TriggerInvalidParam();
 #endif
@@ -110,6 +121,6 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    // Unreachable: every trigger path terminates the process.
+    // Unreachable: every crashing trigger path terminates the process.
     return 0;
 }
