@@ -38,6 +38,7 @@
     #include <fcntl.h>
     #include <semaphore.h>
     #include <signal.h>
+    #include <sys/mman.h>
     #include <sys/types.h>
     #include <unistd.h>
 #endif
@@ -113,7 +114,31 @@ CrashState& State()
 }
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
-thread_local char g_AltStackBuffer[Constants::AltStackSize];
+// Alternate signal stack of the calling thread, mapped by InstallThreadAltStack().
+// A thread_local array would cost every thread of the process 64 KiB of static
+// TLS, including threads that never ask for it.
+struct AltStack
+{
+    void* base{nullptr};
+
+    AltStack() = default;
+    AltStack(const AltStack&) = delete;
+    AltStack& operator=(const AltStack&) = delete;
+
+    // Runs at thread exit: stop the kernel using the stack before unmapping it.
+    ~AltStack()
+    {
+        if (!base)
+            return;
+
+        stack_t disable{};
+        disable.ss_flags = SS_DISABLE;
+        sigaltstack(&disable, nullptr);
+        munmap(base, Constants::AltStackSize);
+    }
+};
+
+thread_local AltStack t_AltStack;
 #endif
 
 // =============================================================================
@@ -732,9 +757,19 @@ void CrashHandler::InstallThreadAltStack() noexcept
     ULONG bytes = Constants::StackGuaranteeBytes;
     SetThreadStackGuarantee(&bytes);
 #elif !defined(VIGIL_PLATFORM_WEB)
+    AltStack& alt = t_AltStack;
+    if (!alt.base)
+    {
+        void* memory = mmap(nullptr, Constants::AltStackSize, PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (memory == MAP_FAILED)
+            HardExit();
+        alt.base = memory;
+    }
+
     stack_t stack{};
-    stack.ss_sp   = g_AltStackBuffer;
-    stack.ss_size = sizeof(g_AltStackBuffer);
+    stack.ss_sp   = alt.base;
+    stack.ss_size = Constants::AltStackSize;
 
     if (sigaltstack(&stack, nullptr) != 0)
         HardExit();

@@ -39,7 +39,7 @@ if(WIN32)
   list(APPEND VIGIL_CRASH_TRIGGERS invalid_param)
 else()
   # TODO: Fix stack overflow handling on Windows platforms.
-  list(APPEND VIGIL_CRASH_TRIGGERS stack_overflow)
+  list(APPEND VIGIL_CRASH_TRIGGERS stack_overflow thread_stack_overflow)
 endif()
 
 # ------------------------------------------------------------------------------
@@ -87,6 +87,7 @@ set(vigil_crash_expect_terminate      "std::terminate")
 set(vigil_crash_expect_pure_virtual   "SIGABRT|std::terminate|Pure virtual")
 set(vigil_crash_expect_bad_alloc      "bad_alloc|bad allocation")
 set(vigil_crash_expect_stack_overflow "Segmentation fault|Stack overflow")
+set(vigil_crash_expect_thread_stack_overflow "Segmentation fault|Stack overflow")
 set(vigil_crash_expect_invalid_param  "invalid parameter")
 
 foreach(trigger IN LISTS VIGIL_CRASH_TRIGGERS)

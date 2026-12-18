@@ -38,6 +38,7 @@ static void PrintUsage()
         "  sigfpe         Integer divide by zero    (SIGFPE)\n"
         "  sigill         Illegal instruction       (SIGILL)\n"
         "  stack_overflow Unbounded recursion\n"
+        "  thread_stack_overflow  Unbounded recursion on a worker thread\n"
         "  terminate      noexcept violation        (std::terminate)\n"
         "  pure_virtual   Pure virtual call\n"
         "  bad_alloc      Exhaustive allocation     (std::bad_alloc)\n"
@@ -95,6 +96,7 @@ int main(int argc, char* argv[])
     else if (std::strcmp(trigger, "sigfpe")         == 0) vigil::crash_triggers::TriggerSigFpe();
     else if (std::strcmp(trigger, "sigill")         == 0) vigil::crash_triggers::TriggerSigIll();
     else if (std::strcmp(trigger, "stack_overflow") == 0) vigil::crash_triggers::TriggerStackOverflow();
+    else if (std::strcmp(trigger, "thread_stack_overflow") == 0) vigil::crash_triggers::TriggerThreadStackOverflow();
     else if (std::strcmp(trigger, "terminate")      == 0) vigil::crash_triggers::TriggerTerminate();
     else if (std::strcmp(trigger, "pure_virtual")   == 0) vigil::crash_triggers::TriggerPureVirtual();
     else if (std::strcmp(trigger, "bad_alloc")      == 0) vigil::crash_triggers::TriggerBadAlloc();

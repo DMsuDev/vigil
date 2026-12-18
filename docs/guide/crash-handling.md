@@ -42,7 +42,7 @@ int main()
 | Function                             | What it does                                                                                                                                                          |
 | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Install(callback, reportDirectory)` | Arms all crash hooks and prepares the main thread. **Call it once, from the main thread, before creating worker threads.** Calling it again does nothing.             |
-| `InstallThreadAltStack()`            | Lets the **calling** thread report a stack overflow (reserves 64 KiB). Call it at the start of every worker thread. Does nothing before `Install()` or on Emscripten. |
+| `InstallThreadAltStack()`            | Lets the **calling** thread report a stack overflow (64 KiB, freed when it exits). Call it first in every worker thread. No-op before `Install()` or on Emscripten.   |
 | `IsInstalled()`                      | Returns `true` if `Install()` has already been called.                                                                                                                |
 
 ### `Install()` Parameters
