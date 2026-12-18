@@ -101,6 +101,17 @@ foreach(trigger IN LISTS VIGIL_CRASH_TRIGGERS)
     LABELS "vigil;crash")
 endforeach()
 
+# The crash callback queues messages on an async logger just before the process
+# ends; the marker reaches the console only if the queue is drained before exit.
+add_test(NAME "vigil_crash::async_log"
+  COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" async_log)
+
+set_tests_properties("vigil_crash::async_log" PROPERTIES
+  FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+  PASS_REGULAR_EXPRESSION "async-drain-marker"
+  TIMEOUT 10
+  LABELS "vigil;crash")
+
 # ------------------------------------------------------------------------------
 # Optional cleanup
 # ------------------------------------------------------------------------------

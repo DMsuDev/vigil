@@ -41,6 +41,7 @@ static void PrintUsage()
         "  terminate      noexcept violation        (std::terminate)\n"
         "  pure_virtual   Pure virtual call\n"
         "  bad_alloc      Exhaustive allocation     (std::bad_alloc)\n"
+        "  async_log      SIGSEGV with a backed-up async logger\n"
 #if defined(VIGIL_PLATFORM_WINDOWS)
         "  invalid_param  CRT invalid parameter     (Windows only)\n"
 #endif
@@ -59,17 +60,37 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    // async_log: the crash callback queues messages on an async logger right before
+    // the process ends, so the final marker shows up only if the queue is drained.
+    const bool asyncLog = std::strcmp(argv[1], "async_log") == 0;
+    if (asyncLog)
+    {
+        vigil::LogSystemConfig config;
+        config.Async        = true;
+        config.ConsoleLevel = vigil::LogLevel::Info;
+        config.Main.File.emplace();
+        config.Main.File->Level = vigil::LogLevel::Off; // console only, no file on disk
+        vigil::LogSystem::Init(config);
+    }
+
     // Install the crash handler before triggering any fault.
     // The CTest harness matches this line (PASS_REGULAR_EXPRESSION) to verify that
     // the handler ran, the report file was written, and the reason is the expected one.
-    vigil::CrashHandler::Install([](const vigil::CrashInfo& info) {
+    vigil::CrashHandler::Install([asyncLog](const vigil::CrashInfo& info) {
         std::fprintf(stderr, "[CrashConsumer] report=%s reason=%s\n",
                      info.reportPath ? info.reportPath : "(none)", info.reason);
+
+        if (asyncLog)
+        {
+            for (int i = 0; i < 2000; ++i)
+                VIGIL_LOG_INFO("filler message {}", i);
+            VIGIL_LOG_CRITICAL("async-drain-marker");
+        }
     });
 
     const char* trigger = argv[1];
 
-    if      (std::strcmp(trigger, "sigsegv")        == 0) vigil::crash_triggers::TriggerSigSegV();
+    if      (std::strcmp(trigger, "sigsegv")        == 0 || asyncLog) vigil::crash_triggers::TriggerSigSegV();
     else if (std::strcmp(trigger, "sigabrt")        == 0) vigil::crash_triggers::TriggerSigAbrt();
     else if (std::strcmp(trigger, "sigfpe")         == 0) vigil::crash_triggers::TriggerSigFpe();
     else if (std::strcmp(trigger, "sigill")         == 0) vigil::crash_triggers::TriggerSigIll();

@@ -6,6 +6,7 @@
 #include "vigil/crash_guard.h"
 
 #include "trace/stack_trace.h"
+#include "logging/detail/async_drain.h"
 
 #include "vigil/detail/compiler_attributes.h"
 #include "vigil/detail/debugger.h"
@@ -379,8 +380,14 @@ std::string WriteReport(const char* reason, const std::string& trace)
         try { State().callback(info); } catch (...) {}
     }
 
-    std::fflush(nullptr);
+    // Break first: if the async worker is the thread that crashed, the drain below
+    // waits for it until the deadline, which is not armed when a debugger is attached.
     VIGIL_DEBUGBREAK_IF_ATTACHED();
+
+    // Async loggers only queue a flush; write what is queued before the process ends.
+    detail::DrainAsyncLogging();
+
+    std::fflush(nullptr);
 
     HardExit();
 }

@@ -70,7 +70,7 @@ flowchart TD
 
 - **Console:** colored stdout sink with the pattern `%^[%T] [%n] %v%$`.
 - **File:** by default, a `LazyFileSink` (or an immediate sink when `FileCreationMode::Immediate` is requested) wrapping either a rotating file sink (append mode, 10 MiB, 5 files) or a truncating basic file sink. In lazy mode, the real sink is created on the first message that reaches it. If creation throws, the failure is reported once to `stderr`, further messages to that sink are dropped, and other sinks keep working.
-- **Callback:** `CallbackSink` forwards `msg.payload` to `OnMessage` as an owned `LogMessageEvent`. It is created lazily when an `OnMessage` hook is registered and attached to every logger.
+- **Callback:** `CallbackSink` forwards `msg.payload` to `OnMessage` as an owned `LogMessageEvent`. `Init()` creates one instance, and every logger gets it in its sink list when the logger is built. spdlog does not lock that list, so it never changes after a logger is in use. Setting or clearing `OnMessage` only swaps the callback and switches the sink's level between `trace` and `off`, so loggers skip it while no hook is set.
 
 `Create(name)` reuses the shared console and file sinks. `Create(LoggerConfig)` builds a dedicated file sink only when `LoggerConfig::File` is explicitly set; otherwise, the logger shares the main file sink.
 
@@ -101,7 +101,7 @@ String views handed to callbacks (`LoggerName`) point at storage that dies with 
 
 Change both paths or neither, and build under both standards.
 
-`ReportAssertFailure` is defined out of line in `assert.cpp` to keep call sites small, break a header cycle with the logger, and let `[[noreturn]]` propagate. It captures and formats a trace, logs at `Critical` (or writes to `stderr` if logging is down), flushes, breaks into a debugger if attached, and calls `std::abort()`. On Windows it suppresses the CRT abort dialog.
+`ReportAssertFailure` is defined out of line in `assert.cpp` to keep call sites small, break a header cycle with the logger, and let `[[noreturn]]` propagate. It captures and formats a trace, logs at `Critical` (or writes to `stderr` if logging is down), flushes, waits for async loggers to write their queue, breaks into a debugger if attached, and calls `std::abort()`. spdlog's async flush only queues a request, so without that wait the assertion message could be lost. On Windows it suppresses the CRT abort dialog.
 
 `VIGIL_VERIFY` is defined independently of `VIGIL_ASSERT` so that `VIGIL_STRINGIFY` captures the expression without an extra layer of parentheses.
 

@@ -13,6 +13,7 @@
 #include "logging/detail/lazy_file_sink.h"
 #include "logging/detail/callback_sink.h"
 #include "logging/detail/level_change.h"
+#include "logging/detail/async_drain.h"
 
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/sinks/rotating_file_sink.h>
@@ -26,6 +27,7 @@
 #include <unordered_map>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 
 namespace vigil {
 
@@ -57,7 +59,12 @@ bool g_Async = false;
 uint32_t g_AsyncQueueSize = 8192;
 
 // spdlog uses a single shared thread pool, created lazily when needed.
-bool g_AsyncPoolReady = false;
+// Atomic: DrainAsyncLogging() reads it from the crash watchdog without g_Mutex.
+std::atomic<bool> g_AsyncPoolReady{false};
+
+// The pool's single worker. DrainAsyncLogging() must not run on it: draining
+// joins the worker, so it would wait for itself.
+std::atomic<std::thread::id> g_AsyncWorkerId{};
 
 detail::HooksRegistry g_Hooks;
 
@@ -85,7 +92,8 @@ void EnsureAsyncThreadPool(uint32_t queueSize)
 {
     if (g_AsyncPoolReady)
         return;
-    spdlog::init_thread_pool(queueSize, 1);
+    spdlog::init_thread_pool(queueSize, 1,
+        [] { g_AsyncWorkerId.store(std::this_thread::get_id(), std::memory_order_release); });
     g_AsyncPoolReady = true;
 }
 
@@ -152,6 +160,21 @@ void ChangeLevel(LoggerImpl& impl, LogLevel level)
         callback, LevelChangeEvent{ loggerName, oldLevel, level });
 }
 
+void DrainAsyncLogging() noexcept
+{
+    if (!g_AsyncPoolReady.load(std::memory_order_acquire))
+        return;
+
+    // On the worker itself (a crash or assertion inside OnMessage) the join would never end.
+    if (std::this_thread::get_id() == g_AsyncWorkerId.load(std::memory_order_acquire))
+        return;
+
+    // Destroying spdlog's thread pool makes its worker write every queued message
+    // before it exits. Does not take g_Mutex: the caller may be the crash watchdog,
+    // and the crashed thread may still hold it.
+    try { spdlog::shutdown(); } catch (...) {}
+}
+
 } // namespace vigil::detail
 
 //==============================================================================
@@ -215,12 +238,13 @@ spdlog::sink_ptr MakeFileSink(
         {
             if (fileMode == FileOpenMode::Truncate)
             {
-                return CreateShared<spdlog::sinks::basic_file_sink_st>(
+                return CreateShared<spdlog::sinks::basic_file_sink_mt>(
                     filePath.string(), /*truncate=*/true);
             }
 
             // 10 MiB per file, keep up to 5 rotating files.
-            return CreateShared<spdlog::sinks::rotating_file_sink_st>(
+            // _mt: in Immediate mode this sink is shared by several loggers and threads.
+            return CreateShared<spdlog::sinks::rotating_file_sink_mt>(
                 filePath.string(), 1024 * 1024 * 10, 5);
         }
         catch (const std::exception& ex)
@@ -307,41 +331,20 @@ Shared<detail::LoggerImpl> CreateLoggerImpl(
     LogLevel         level)
 {
     std::vector<spdlog::sink_ptr> sinks;
-    sinks.reserve(fileSink ? 2 : 1);
+    sinks.reserve(3);
     sinks.push_back(consoleSink);
     if (fileSink)
         sinks.push_back(fileSink);
+
+    // Added before the logger exists: its sink list must not change later (see HooksRegistry).
+    if (g_Hooks.MessageSink)
+        sinks.push_back(g_Hooks.MessageSink);
 
     auto spdLogger = MakeSpdLogger(name, std::move(sinks), async, level);
 
     return CreateShared<detail::LoggerImpl>(
         std::move(spdLogger),
         std::move(fileSink));
-}
-
-} // namespace
-
-//==============================================================================
-// Miscellaneous helpers
-//==============================================================================
-
-namespace {
-
-/// @brief Retrieves all spdlog logger handles across main and named loggers.
-auto AllSpdLoggers()
-{
-    std::vector<Shared<spdlog::logger>> loggers;
-    auto& namedLoggers = NamedLoggers();
-    loggers.reserve(1 + namedLoggers.size());
-
-    if (g_MainLogger)
-        loggers.push_back(g_MainLogger->Impl().SpdLogger());
-
-    for (auto& [_, handle] : namedLoggers)
-        if (handle)
-            loggers.push_back(handle->Impl().SpdLogger());
-
-    return loggers;
 }
 
 } // namespace
@@ -378,6 +381,7 @@ void LogSystem::Init(const LogSystemConfig& config)
         #endif
         );
         g_ConsoleSink = MakeConsoleSink(consoleLevel);
+        g_Hooks.MessageSink = CreateShared<detail::CallbackSink>(nullptr);
 
         g_SharedFileSink = MakeSinkFromConfig(
             main.File.value_or(FileSinkConfig{}), g_LogDir, mainName);
@@ -399,6 +403,7 @@ void LogSystem::Init(const LogSystemConfig& config)
         g_MainLogger.reset();
         g_ConsoleSink.reset();
         g_SharedFileSink.reset();
+        g_Hooks = {};
         g_LogDir.clear();
         g_Async          = false;
         g_AsyncPoolReady = false;
@@ -426,6 +431,11 @@ void LogSystem::Shutdown()
         if (!IsInitialized()) return; // guard against concurrent Shutdown()
 
         spdlog::shutdown();
+
+        // spdlog::shutdown() has drained async queues through OnMessage. Clearing the
+        // callback now releases what it captured, even if a Logger outlives Shutdown().
+        g_Hooks.Clear();
+
         g_MainLogger.reset();
         NamedLoggers().clear();
         g_ConsoleSink.reset();
@@ -449,7 +459,7 @@ void LogSystem::SetHooks(LogHooks hooks)
     if (!IsInitialized()) return;
 
     g_Hooks.Hooks = std::move(hooks);
-    g_Hooks.UpdateMessageSink(AllSpdLoggers());
+    g_Hooks.UpdateMessageSink();
 }
 
 void LogSystem::ClearHooks()
@@ -457,7 +467,7 @@ void LogSystem::ClearHooks()
     std::scoped_lock lock(g_Mutex);
     if (!IsInitialized()) return;
 
-    g_Hooks.Clear(AllSpdLoggers());
+    g_Hooks.Clear();
 }
 
 void LogSystem::SetOnMessage(LogMessageCallback callback)
@@ -466,7 +476,7 @@ void LogSystem::SetOnMessage(LogMessageCallback callback)
     if (!IsInitialized()) return;
 
     g_Hooks.Hooks.OnMessage = std::move(callback);
-    g_Hooks.UpdateMessageSink(AllSpdLoggers());
+    g_Hooks.UpdateMessageSink();
 }
 
 void LogSystem::SetOnLevelChange(LevelChangeCallback callback)
@@ -527,7 +537,6 @@ Logger& LogSystem::Create(const LoggerConfig& config)
         EnsureAsyncThreadPool(g_AsyncQueueSize);
 
     auto impl = CreateLoggerImpl(config.Name, g_ConsoleSink, fileSink, async, config.Level);
-    g_Hooks.AttachSinkTo(impl->SpdLogger());
 
     auto [it, _] = namedLoggers.emplace(config.Name, CreateShared<Logger>(impl));
     return *it->second;

@@ -24,9 +24,11 @@ inline thread_local bool g_InMessageCallback = false;
 /**
  * @brief spdlog sink implementation that dispatches to a @ref LogMessageCallback.
  *
- * Registered as an additional sink on every active logger when a message
- * callback is set via @ref LogSystem::SetOnMessage or @ref LogSystem::SetHooks.
- * Removed from all loggers when the callback is cleared.
+ * One instance is added to every logger when the logger is built and stays
+ * there until the logger is destroyed. Setting or clearing the callback via
+ * @ref LogSystem::SetOnMessage or @ref LogSystem::SetHooks only swaps the
+ * callback and switches the sink's level between trace and off, so loggers
+ * skip it cheaply while no callback is set.
  *
  * @warning The callback is invoked on the logging thread while the sink lock
  *          is held. Keep it fast and non-blocking. Avoid calling any
@@ -37,16 +39,22 @@ class CallbackSink final : public spdlog::sinks::base_sink<std::mutex>
 public:
     explicit CallbackSink(LogMessageCallback callback)
         : m_Callback(std::move(callback))
-    {}
+    {
+        set_level(m_Callback ? spdlog::level::trace : spdlog::level::off);
+    }
 
     /**
      * @brief Replaces the active callback without rebuilding the sink.
+     *
+     * An empty callback switches the sink off (level off), so loggers skip it.
+     *
      * @note Thread-safe: acquires the sink's internal mutex before replacing the callback.
      */
     void SetCallback(LogMessageCallback callback)
     {
         std::scoped_lock lock(mutex_);
         m_Callback = std::move(callback);
+        set_level(m_Callback ? spdlog::level::trace : spdlog::level::off);
     }
 
 protected:

@@ -10,11 +10,13 @@
 // -----------------------------------------------------------------------------
 
 #include "vigil/logging/log_system.h"
+#include "logging/detail/async_drain.h"
 
 #include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -110,4 +112,22 @@ TEST(AsyncTest, DedicatedFilesAreIsolatedBetweenLoggers)
     const std::string contents = ReadFile(InLogDir("async_observer.log"));
     EXPECT_NE(contents.find("observer message"), std::string::npos);
     EXPECT_EQ(contents.find("message #"), std::string::npos);
+}
+
+// A crash or failed assertion can happen on the async worker itself, for example
+// inside OnMessage. Draining from there must not try to join the worker.
+TEST(AsyncTest, DrainingFromTheAsyncWorkerReturnsWithoutJoiningItself)
+{
+    std::atomic<bool> drained{false}; // outlives the registry: Shutdown() may still deliver
+    {
+        ScopedRegistry registry(TestConfig().Async());
+
+        LogSystem::SetOnMessage([&drained](const LogMessageEvent&) {
+            if (!drained.exchange(true))
+                vigil::detail::DrainAsyncLogging();
+        });
+
+        vigil::Info("trigger");
+    }
+    EXPECT_TRUE(drained.load());
 }

@@ -117,7 +117,7 @@ Stack trace (3 frames):
 ### What Happens During a Crash
 
 1. **Hand-off:** The first crashing thread saves the bare minimum (the reason and raw stack addresses), wakes a separate **watchdog thread**, and parks. Crashes on other threads at the same time are parked too, so only the first one is reported. _Emscripten has no watchdog; everything runs on the crashing thread._
-2. **Report:** The watchdog symbolizes the [Stack Trace](stack-traces.md), writes the report file **first** (the crashing thread may have died holding a logging lock), then logs at `Critical` level and runs your `callback`.
+2. **Report:** The watchdog symbolizes the [Stack Trace](stack-traces.md), writes the report file **first** (the crashing thread may have died holding a logging lock), then logs at `Critical` level and runs your `callback`. If any logger is asynchronous, the watchdog then waits until its queue is written, so the crash message and anything your callback logged are not lost.
 3. **Exit:** A **3-second timeout** kills the process if the heap or a lock is so corrupted that reporting hangs. If a debugger is attached, the timeout is skipped and Vigil breaks into the debugger so you can look around. Otherwise the process exits with code `1` (no core dump).
 
 ---

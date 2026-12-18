@@ -37,31 +37,32 @@ void Logger::Flush()
 
 void Logger::Trace(std::string_view message)
 {
-    LogImpl(LogLevel::Trace, std::string{message});
+    m_Impl->Log(LogLevel::Trace, message);
 }
 void Logger::Debug(std::string_view message)
 {
-    LogImpl(LogLevel::Debug, std::string{message});
+    m_Impl->Log(LogLevel::Debug, message);
 }
 void Logger::Info(std::string_view message)
 {
-    LogImpl(LogLevel::Info, std::string{message});
+    m_Impl->Log(LogLevel::Info, message);
 }
 void Logger::Warn(std::string_view message)
 {
-    LogImpl(LogLevel::Warn, std::string{message});
+    m_Impl->Log(LogLevel::Warn, message);
 }
 void Logger::Error(std::string_view message)
 {
-    LogImpl(LogLevel::Error, std::string{message});
+    m_Impl->Log(LogLevel::Error, message);
 }
 void Logger::Critical(std::string_view message)
 {
-    LogImpl(LogLevel::Critical, std::string{message});
+    m_Impl->Log(LogLevel::Critical, message);
 }
+// No std::string copy: spdlog takes the view and filters by level before formatting.
 void Logger::Log(LogLevel level, std::string_view message)
 {
-    LogImpl(level, std::string{message});
+    m_Impl->Log(level, message);
 }
 
 void Logger::LogImpl(LogLevel level, const std::string& formatted)

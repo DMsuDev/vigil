@@ -298,7 +298,7 @@ TEST(HooksTest, HookRegistrationBeforeInitAndEmptyUpdatesAreNoOps)
         LogSystem::ClearHooks();
     });
 
-    // Clearing or setting empty hooks when no MessageSink exists is also a no-op.
+    // Clearing or setting empty hooks when no OnMessage hook is set is also a no-op.
     ScopedRegistry registry;
     EXPECT_NO_THROW({
         LogSystem::ClearHooks();
