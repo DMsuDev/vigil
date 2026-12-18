@@ -173,7 +173,7 @@ User callbacks run after the report and logging attempts because they are arbitr
 ### Platform handling
 
 - **POSIX:** Uses `sigaction` with alternate signal stacks for fatal signals. Each application thread must call `InstallThreadAltStack()` to install its alternate signal stack.
-- **Windows:** Uses an unhandled exception filter and additional handlers for runtime failures. `InstallThreadAltStack()` configures the stack guarantee for the calling thread, so each application thread that needs this protection must call it. Stack overflow skips frame capture.
+- **Windows:** Uses an unhandled exception filter and additional handlers for runtime failures. `InstallThreadAltStack()` configures the stack guarantee for the calling thread, so each application thread that needs this protection must call it. Stack overflow skips frame capture. `Install()` adds `SEM_FAILCRITICALERRORS` and `SEM_NOGPFAULTERRORBOX` to the existing error mode, and sends debug CRT asserts and errors to stderr so they never open a dialog.
 - **Emscripten:** There is no watchdog, deadline, or alternate stack. Only `std::terminate` is hooked, no frames are captured, and the report is produced synchronously on the faulting thread before `std::abort()`. Reports go to `/tmp` in the virtual file system as a fallback.
 - **Termination:** `std::terminate` is intercepted through `OnTerminate()` on all platforms to extract the active exception message when available. The message is formatted into a fixed `thread_local` buffer, so this path never allocates (it may run with the heap exhausted).
 

@@ -809,10 +809,15 @@ LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
 
 void InstallPlatformHandlers()
 {
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    // Keep the flags the application already set.
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    _CrtSetReportMode(_CRT_ASSERT, 0);
-    _CrtSetReportMode(_CRT_ERROR,  0);
+
+    // Debug CRT: print asserts and errors to stderr instead of opening a dialog.
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR,  _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR,  _CRTDBG_FILE_STDERR);
 
     g_PreviousFilter = SetUnhandledExceptionFilter(OnUnhandledException);
     _set_purecall_handler(&OnPureCall);
