@@ -14,6 +14,7 @@
 #include "logging/detail/callback_sink.h"
 #include "logging/detail/level_change.h"
 #include "logging/detail/async_drain.h"
+#include "logging/detail/log_limiters.h"
 
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/sinks/rotating_file_sink.h>
@@ -491,6 +492,8 @@ void LogSystem::Shutdown()
         g_AsyncPoolReady = false;
         g_AsyncQueueSize = 8192;
     }
+
+    detail::ResetLogLimiters();
 }
 
 //==============================================================================

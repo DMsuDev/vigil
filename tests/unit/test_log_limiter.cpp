@@ -21,9 +21,9 @@
 
 using namespace vigil;
 
-// NOTE: LogOncePolicy and LogTTLPolicy store state in process-wide statics
-// with no public Reset(). Every test therefore uses a unique key per test
-// case to remain independent of execution order.
+// NOTE: LogOncePolicy and LogTTLPolicy keep process-wide state that only
+// LogSystem::Shutdown() clears. Every test therefore uses a unique key per
+// test case to remain independent of execution order.
 
 // =============================================================================
 // LogOncePolicy
@@ -141,6 +141,22 @@ TEST(LogLimiterTest, LogTTLWritesTwoMessagesAcrossTwoWindows)
 // =============================================================================
 // Uninitialized system guard
 // =============================================================================
+
+TEST(LogLimiterTest, KeysAreForgottenAfterShutdown)
+{
+    const std::string key = "KeysAreForgottenAfterShutdown";
+    {
+        vigil::test::ScopedRegistry registry;
+        EXPECT_TRUE(LogOncePolicy::ShouldLog(key));
+        EXPECT_FALSE(LogOncePolicy::ShouldLog(key));
+        EXPECT_TRUE(LogTTLPolicy::ShouldLog(key, 100.0));
+        EXPECT_FALSE(LogTTLPolicy::ShouldLog(key, 100.0));
+    } // Shutdown()
+
+    vigil::test::ScopedRegistry registry;
+    EXPECT_TRUE(LogOncePolicy::ShouldLog(key));
+    EXPECT_TRUE(LogTTLPolicy::ShouldLog(key, 100.0));
+}
 
 TEST(LogLimiterTest, LoggingPoliciesHandleAnUninitializedLogSystem)
 {

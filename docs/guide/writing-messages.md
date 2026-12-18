@@ -196,7 +196,7 @@ for (int i = 0; i < 1000; ++i)
 | `LogOncePolicy` | `LogOnce(key, level, message)`            | Emits the message the first time `key` is encountered, then suppresses all future calls. |
 | `LogTTLPolicy`  | `LogTTL(key, ttlSeconds, level, message)` | Emits the message at most once per `ttlSeconds` window for `key`.                        |
 
-If you only need the check without emitting a log entry (for example to guard an expensive message), call `LogOncePolicy::ShouldLog(key)` or `LogTTLPolicy::ShouldLog(key, ttlSeconds)`. Keys are process-wide, thread-safe, and cannot be reset, so use a unique identifier per call site (such as a function or subsystem name).
+If you only need the check without emitting a log entry (for example to guard an expensive message), call `LogOncePolicy::ShouldLog(key)` or `LogTTLPolicy::ShouldLog(key, ttlSeconds)`. Keys are process-wide and thread-safe, so use a unique identifier per call site (such as a function or subsystem name). `LogSystem::Shutdown()` forgets every key, so after a new `Init()` each message is logged again. Once `LogTTLPolicy` tracks more than 1024 keys, it drops the ones whose window has expired.
 
 ## Formatting Behavior
 
