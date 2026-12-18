@@ -126,6 +126,17 @@ if(NOT WIN32)
     PASS_REGULAR_EXPRESSION "report=.*crash_[0-9_]+\\.txt"
     TIMEOUT 10
     LABELS "vigil;crash")
+
+  # A forked child has no watchdog: its crash goes to the handler that was active
+  # before Install(), here the default action, so it dies from the signal.
+  add_test(NAME "vigil_crash::fork_child_sigsegv"
+    COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" fork_child_sigsegv)
+
+  set_tests_properties("vigil_crash::fork_child_sigsegv" PROPERTIES
+    FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+    PASS_REGULAR_EXPRESSION "child killed by SIGSEGV"
+    TIMEOUT 10
+    LABELS "vigil;crash")
 endif()
 
 # Without HandleAllocationFailure, Install() must leave std::bad_alloc catchable.

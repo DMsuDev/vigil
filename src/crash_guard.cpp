@@ -96,6 +96,9 @@ struct CrashState
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
     pid_t ownerPid{0};                  // Process that owns the watchdog thread.
+
+    // Handlers that were active before Install(), indexed like FatalSignals.
+    struct sigaction previousActions[5]{};
 #endif
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
@@ -841,10 +844,29 @@ const char* DescribeSignal(int signum) noexcept
     }
 }
 
+constexpr int FatalSignals[] = { SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS };
+static_assert(sizeof(FatalSignals) / sizeof(FatalSignals[0])
+              == sizeof(CrashState::previousActions) / sizeof(CrashState::previousActions[0]),
+              "one saved action per fatal signal");
+
 // Warning: Only async-signal-safe calls permitted here.
 // Hidden from the trace: OnFatalSignal itself and the kernel's signal trampoline.
-[[noreturn]] void OnFatalSignal(int signum)
+void OnFatalSignal(int signum)
 {
+    // fork() does not copy threads, so a child has no watchdog. Hand the signal back
+    // to the handler that was active before Install(): the re-raised signal is
+    // delivered under it when this handler returns.
+    if (getpid() != State().ownerPid)
+    {
+        for (std::size_t i = 0; i < sizeof(FatalSignals) / sizeof(FatalSignals[0]); ++i)
+        {
+            if (FatalSignals[i] == signum)
+                sigaction(signum, &State().previousActions[i], nullptr);
+        }
+        raise(signum);
+        return;
+    }
+
     SignalCrash(DescribeSignal(signum), /*handlerFrames=*/2);
 }
 
@@ -860,9 +882,9 @@ void InstallPlatformHandlers()
     action.sa_flags   = SA_ONSTACK | SA_RESTART;
     sigemptyset(&action.sa_mask);
 
-    for (int sig : { SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS })
+    for (std::size_t i = 0; i < sizeof(FatalSignals) / sizeof(FatalSignals[0]); ++i)
     {
-        if (sigaction(sig, &action, nullptr) != 0)
+        if (sigaction(FatalSignals[i], &action, &State().previousActions[i]) != 0)
             HardExit();
     }
 }

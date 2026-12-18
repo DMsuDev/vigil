@@ -164,7 +164,7 @@ sequenceDiagram
 - **Faulting thread:** Claims the first crash, records the reason and raw stack addresses when available, signals the watchdog, and then parks.
 - **Watchdog thread:** Writes a raw report (reason and addresses, no allocation), symbolizes the captured stack, rewrites the crash report file with it, attempts to log the crash, invokes the user callback, and terminates the process.
 - **Deadline:** A watchdog deadline triggers forced process termination if the reporting pipeline does not finish within the configured time. It is not armed while a debugger is attached, so the process can be inspected at the final debugger break. On Linux and macOS it is a thread that `Install()` starts and the crash wakes together with the watchdog. It does not use `SIGALRM`, so an application that blocks or handles that signal cannot disable it.
-- **Forked children (POSIX):** `Install()` records the owning process ID. A crash in a different process (a `fork()` child, which has no watchdog thread) terminates immediately without a report, since nothing would ever wake the watchdog or enforce the deadline.
+- **Forked children (POSIX):** `Install()` records the owning process ID. A crash in a different process (a `fork()` child, which has no watchdog thread) gets no report, since nothing would ever wake the watchdog or enforce the deadline. A fatal signal is handed back to the handler saved by `Install()` and re-raised; other crash paths end the child with `_exit`.
 
 The crash report file is written before logging because the faulting thread may have crashed while holding a LogSystem or sink lock. This allows Vigil to preserve the report without depending on its logging infrastructure.
 

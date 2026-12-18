@@ -28,6 +28,8 @@
 
 #if !defined(VIGIL_PLATFORM_WINDOWS)
     #include <signal.h>
+    #include <sys/wait.h>
+    #include <unistd.h>
 #endif
 
 // ============================================================================
@@ -52,6 +54,7 @@ static void PrintUsage()
         "  bad_alloc_recover  Catches a failed operator new and exits normally\n"
         "  bad_alloc_handler  Failed operator new with HandleAllocationFailure\n"
         "  deadline_sigalrm_blocked  SIGSEGV with SIGALRM blocked and a hung callback\n"
+        "  fork_child_sigsegv  SIGSEGV in a forked child (POSIX only)\n"
 #if defined(VIGIL_PLATFORM_WINDOWS)
         "  invalid_param  CRT invalid parameter     (Windows only)\n"
 #endif
@@ -118,6 +121,25 @@ int main(int argc, char* argv[])
     vigil::CrashHandler::Install(crashConfig);
 
     const char* trigger = argv[1];
+
+#if !defined(VIGIL_PLATFORM_WINDOWS)
+    // fork_child_sigsegv: a forked child has no watchdog, so its crash must reach the
+    // handler that was active before Install() (here the default: death by SIGSEGV).
+    if (std::strcmp(trigger, "fork_child_sigsegv") == 0)
+    {
+        const pid_t child = fork();
+        if (child == 0)
+            vigil::crash_triggers::TriggerSigSegV();
+
+        int status = 0;
+        waitpid(child, &status, 0);
+        if (WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV)
+            std::printf("child killed by SIGSEGV\n");
+        else
+            std::printf("child ended with wait status 0x%x\n", static_cast<unsigned>(status));
+        return 0;
+    }
+#endif
 
     if      (std::strcmp(trigger, "sigsegv")        == 0 || asyncLog || hangCallback) vigil::crash_triggers::TriggerSigSegV();
     else if (std::strcmp(trigger, "sigabrt")        == 0) vigil::crash_triggers::TriggerSigAbrt();
