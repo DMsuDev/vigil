@@ -14,6 +14,7 @@
 // plain run may never show.
 
 #include "vigil/logging/log_system.h"
+#include "vigil/logging/scoped_logger.h"
 
 #include "test_helpers.h"
 
@@ -136,6 +137,32 @@ TEST(ConcurrencyTest, ReplacingTheMainLoggerWhileLoggingIsSafe)
     stop.store(true);
     JoinAll(threads);
     EXPECT_EQ(LogSystem::Main().GetName(), "Main" + std::to_string(kReplacements - 1));
+}
+
+TEST(ConcurrencyTest, ScopedLoggersSurviveReplacingTheMainLogger)
+{
+    constexpr int kReplacements = 200;
+
+    ScopedRegistry registry;
+
+    std::atomic<bool> start{false};
+    std::atomic<bool> stop{false};
+    auto threads = StartWorkers(start, [&stop](int) {
+        while (!stop.load())
+            vigil::ScopedLogger scope("worker scope", LogLevel::Info);
+    });
+
+    start.store(true);
+    for (int i = 0; i < kReplacements; ++i)
+    {
+        const std::string name = "Scoped" + std::to_string(i);
+        LogSystem::Create(name);
+        LogSystem::SetMain(name);
+    }
+
+    stop.store(true);
+    JoinAll(threads);
+    EXPECT_EQ(LogSystem::Main().GetName(), "Scoped" + std::to_string(kReplacements - 1));
 }
 
 TEST(ConcurrencyTest, ImmediateSharedFileSinkIsRaceFree)

@@ -19,6 +19,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -68,7 +69,7 @@ public:
         , m_Level(level)
         , m_Start(std::chrono::steady_clock::now())
     {
-        LogSystem::Main().Log(m_Level, ">> {}", m_ScopeView);
+        LogEntry();
     }
 
     /**
@@ -82,7 +83,7 @@ public:
         , m_Level(level)
         , m_Start(std::chrono::steady_clock::now())
     {
-        LogSystem::Main().Log(m_Level, ">> {}", m_ScopeView);
+        LogEntry();
     }
 
     /**
@@ -100,7 +101,7 @@ public:
         , m_Level(level)
         , m_Start(std::chrono::steady_clock::now())
     {
-        LogSystem::Main().Log(m_Level, ">> {}", m_ScopeView);
+        LogEntry();
     }
 
     /// @brief Destroys the guard and emits exit trace with execution duration.
@@ -128,9 +129,10 @@ public:
                     static_cast<long long>(ms_frac));
             }
 
-            if (LogSystem::IsInitialized())
+            // A snapshot: SetMain() or Shutdown() on another thread cannot destroy it mid-call.
+            if (const Shared<Logger> main = detail::AcquireMain())
             {
-                LogSystem::Main().Log(m_Level, "<< {} ({})", m_ScopeView, time_buf);
+                main->Log(m_Level, "<< {} ({})", m_ScopeView, time_buf);
             }
             else
             {
@@ -153,6 +155,16 @@ public:
     ScopedLogger& operator=(ScopedLogger&&)      = delete;
 
 private:
+    /// Logs the entry line through a snapshot of the main logger.
+    /// @throws std::logic_error if LogSystem is not initialized.
+    void LogEntry() const
+    {
+        const Shared<Logger> main = detail::AcquireMain();
+        if (!main)
+            throw std::logic_error("[Vigil] LogSystem::Main() called before Init().");
+        main->Log(m_Level, ">> {}", m_ScopeView);
+    }
+
     std::string                           m_ScopeStorage;
     std::string_view                      m_ScopeView;
     LogLevel                              m_Level;
