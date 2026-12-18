@@ -92,6 +92,10 @@ struct CrashState
     // Written by the crashing thread, read by the watchdog after it is woken.
     std::atomic<const char*> reason{"Unknown fatal error"};
     std::atomic<unsigned>    frameCount{0};
+
+    // Address that caused the fault, when the signal reports one (POSIX only).
+    std::atomic<bool>          hasFaultAddress{false};
+    std::atomic<std::uintptr_t> faultAddress{0};
     void*                    frames[Constants::MaxFrames]{};
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
@@ -437,7 +441,7 @@ void WriteRawText(RawFile file, const char* text) noexcept
 // Writes the reason and the unsymbolized frames before anything allocates, so the
 // report exists even if symbolization hangs or crashes on a corrupted heap.
 // Returns the index of the directory written to, or -1.
-int WriteRawReport(const char* reason, void* const* frames, unsigned count,
+int WriteRawReport(const char* reason, const char* details, void* const* frames, unsigned count,
                    const char* name, const char* time) noexcept
 {
     const auto& dirs = State().reportDirs;
@@ -453,6 +457,7 @@ int WriteRawReport(const char* reason, void* const* frames, unsigned count,
         WriteRawText(file, line);
         WriteRawText(file, "Reason:\n");
         WriteRawText(file, reason);
+        WriteRawText(file, details);
         WriteRawText(file, "\n\nStack trace (unsymbolized):\n");
 
         if (count == 0)
@@ -472,7 +477,7 @@ int WriteRawReport(const char* reason, void* const* frames, unsigned count,
 #else
 
 // Web reports synchronously, with no watchdog deadline to outlive.
-int WriteRawReport(const char*, void* const*, unsigned, const char*, const char*) noexcept
+int WriteRawReport(const char*, const char*, void* const*, unsigned, const char*, const char*) noexcept
 {
     return -1;
 }
@@ -482,7 +487,7 @@ int WriteRawReport(const char*, void* const*, unsigned, const char*, const char*
 // Writes the symbolized report over the raw one, or to the first candidate directory
 // that accepts it if no raw report was written. Returns the file path, or an empty
 // string if every candidate failed.
-std::string WriteReport(const char* reason, const std::string& trace,
+std::string WriteReport(const char* reason, const char* details, const std::string& trace,
                         const char* name, const char* time, int rawDir)
 {
     try
@@ -504,7 +509,7 @@ std::string WriteReport(const char* reason, const std::string& trace,
             file << "Vigil crash report\n"
                  << "Time:    " << time << " UTC\n"
                  << "Process: " << ProcessId() << "\n\n"
-                 << "Reason:\n" << reason << "\n\n"
+                 << "Reason:\n" << reason << details << "\n\n"
                  << "Stack trace:\n" << (trace.empty() ? "Not available." : trace) << '\n';
             file.close();
 
@@ -530,6 +535,14 @@ std::string WriteReport(const char* reason, const std::string& trace,
     // frames and the reason are fully visible after it.
     const unsigned    count  = state.frameCount.load(std::memory_order_acquire);
     const char*       reason = state.reason.load(std::memory_order_relaxed);
+
+    // Extra lines under the reason in the report and the log; CrashInfo::reason stays short.
+    char details[64] = "";
+    if (state.hasFaultAddress.load(std::memory_order_relaxed))
+    {
+        std::snprintf(details, sizeof(details), "\nFault address: 0x%016llx",
+                      static_cast<unsigned long long>(state.faultAddress.load(std::memory_order_relaxed)));
+    }
     const std::time_t now    = std::time(nullptr);
 
     char time[32];
@@ -540,16 +553,16 @@ std::string WriteReport(const char* reason, const std::string& trace,
     std::snprintf(name, sizeof(name), "crash_%s_%lu.txt", stamp, ProcessId());
 
     // 1. Raw report: reason and addresses, written before the first allocation.
-    const int rawDir = WriteRawReport(reason, state.frames, count, name, time);
+    const int rawDir = WriteRawReport(reason, details, state.frames, count, name, time);
 
     const std::string trace = CaptureTrace();
 
     // 2. Symbolized report: independent of Vigil's logging locks, so it persists the crash
     //    even when the faulting thread died holding LogSystem or sink locks.
-    const std::string path = WriteReport(reason, trace, name, time, rawDir);
+    const std::string path = WriteReport(reason, details, trace, name, time, rawDir);
 
     // 3. Log: takes the registry and sink locks, which the faulting thread may still hold.
-    std::string message = std::string("Fatal error:\n") + reason;
+    std::string message = std::string("Fatal error:\n") + reason + details;
     if (!trace.empty())
         message += "\n\n" + trace + '\n';
     Emit(message);
@@ -596,7 +609,9 @@ std::string WriteReport(const char* reason, const std::string& trace,
 [[noreturn]] VIGIL_NOINLINE void SignalCrash(
     const char* reason,
     unsigned    handlerFrames = 0,
-    bool        captureFrames = true) noexcept
+    bool        captureFrames = true,
+    const void* faultAddress  = nullptr,
+    bool        hasFault      = false) noexcept
 {
     // Only the first crash is reported; the deadline timer covers a crash
     // inside the watchdog itself.
@@ -611,6 +626,8 @@ std::string WriteReport(const char* reason, const std::string& trace,
 #endif
 
     State().reason.store(reason, std::memory_order_relaxed);
+    State().faultAddress.store(reinterpret_cast<std::uintptr_t>(faultAddress), std::memory_order_relaxed);
+    State().hasFaultAddress.store(hasFault, std::memory_order_relaxed);
 
     const unsigned count = captureFrames
         ? CaptureFrames(Constants::InternalFrames + handlerFrames)
@@ -856,7 +873,7 @@ static_assert(sizeof(FatalSignals) / sizeof(FatalSignals[0])
 
 // Warning: Only async-signal-safe calls permitted here.
 // Hidden from the trace: OnFatalSignal itself and the kernel's signal trampoline.
-void OnFatalSignal(int signum)
+void OnFatalSignal(int signum, siginfo_t* info, void* /*context*/)
 {
     // fork() does not copy threads, so a child has no watchdog. Hand the signal back
     // to the handler that was active before Install(): the re-raised signal is
@@ -872,7 +889,11 @@ void OnFatalSignal(int signum)
         return;
     }
 
-    SignalCrash(DescribeSignal(signum), /*handlerFrames=*/2);
+    // si_addr is meaningful only for faults the kernel raised (si_code > 0), not
+    // for abort() or kill().
+    const bool hasFault = info && info->si_code > 0 && signum != SIGABRT;
+    SignalCrash(DescribeSignal(signum), /*handlerFrames=*/2, /*captureFrames=*/true,
+                hasFault ? info->si_addr : nullptr, hasFault);
 }
 
 void InstallPlatformHandlers()
@@ -883,8 +904,8 @@ void InstallPlatformHandlers()
     backtrace(&probe, 1);
 
     struct sigaction action{};
-    action.sa_handler = OnFatalSignal;
-    action.sa_flags   = SA_ONSTACK | SA_RESTART;
+    action.sa_sigaction = OnFatalSignal;
+    action.sa_flags     = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
     sigemptyset(&action.sa_mask);
 
     for (std::size_t i = 0; i < sizeof(FatalSignals) / sizeof(FatalSignals[0]); ++i)

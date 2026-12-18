@@ -127,6 +127,16 @@ if(NOT WIN32)
     TIMEOUT 10
     LABELS "vigil;crash")
 
+  # SA_SIGINFO gives the faulting address; the sigsegv trigger dereferences null.
+  add_test(NAME "vigil_crash::sigsegv_fault_address"
+    COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" sigsegv)
+
+  set_tests_properties("vigil_crash::sigsegv_fault_address" PROPERTIES
+    FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+    PASS_REGULAR_EXPRESSION "Fault address: 0x0000000000000000"
+    TIMEOUT 10
+    LABELS "vigil;crash")
+
   # A forked child has no watchdog: its crash goes to the handler that was active
   # before Install(), here the default action, so it dies from the signal.
   add_test(NAME "vigil_crash::fork_child_sigsegv"

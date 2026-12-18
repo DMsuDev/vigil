@@ -128,11 +128,14 @@ Process: 12345
 
 Reason:
 Segmentation fault (SIGSEGV)
+Fault address: 0x0000000000000000
 
 Stack trace:
 Stack trace (3 frames):
 ...
 ```
+
+On Linux and macOS, a memory or instruction fault also records the address that caused it (`Fault address`). The line is added to the report and the log, not to `CrashInfo::reason`.
 
 ### What Happens During a Crash
 
