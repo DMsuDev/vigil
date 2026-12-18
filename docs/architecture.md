@@ -150,8 +150,9 @@ sequenceDiagram
     T->>W: Signal watchdog (semaphore or event)
     T->>T: Park indefinitely
     W->>D: Arm reporting deadline (skipped if debugger attached)
+    W->>W: Write raw report (reason and addresses)
     W->>W: Symbolize stack trace
-    W->>W: Write crash report file
+    W->>W: Rewrite crash report file with symbols
     W->>W: Log Critical and flush (or stderr)
     W->>U: Invoke callback (exceptions swallowed)
     W->>W: Final C stdio flush, debugger break, hard exit
@@ -161,7 +162,7 @@ sequenceDiagram
 ### Execution flow
 
 - **Faulting thread:** Claims the first crash, records the reason and raw stack addresses when available, signals the watchdog, and then parks.
-- **Watchdog thread:** Symbolizes the captured stack, writes the crash report file, attempts to log the crash, invokes the user callback, and terminates the process.
+- **Watchdog thread:** Writes a raw report (reason and addresses, no allocation), symbolizes the captured stack, rewrites the crash report file with it, attempts to log the crash, invokes the user callback, and terminates the process.
 - **Deadline:** A watchdog deadline triggers forced process termination if the reporting pipeline does not finish within the configured time. It is not armed while a debugger is attached, so the process can be inspected at the final debugger break.
 - **Forked children (POSIX):** `Install()` records the owning process ID. A crash in a different process (a `fork()` child, which has no watchdog thread) terminates immediately without a report, since nothing would ever wake the watchdog or enforce the deadline.
 
@@ -244,7 +245,7 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 
 - **The crash handlers defer report generation to the watchdog thread.** However, POSIX raw frame capture currently uses `backtrace()`, which is not formally async-signal-safe. Priming it during installation does not change that guarantee. Symbolization and formatting happen later on the watchdog thread.
 - **`CrashState` (`State()`) is leaked on purpose** so a crash during static destruction still finds it alive, while function-local initialization keeps startup allocation failures on an ordinary call stack.
-- **The report order is deliberate**: write the report file, attempt logging, then invoke the user callback. The deadline triggers forced process termination if the reporting pipeline does not finish.
+- **The report order is deliberate**: write the raw report before anything allocates, symbolize and rewrite it, attempt logging, then invoke the user callback. The deadline triggers forced process termination if the reporting pipeline does not finish.
 - **Only the first crash is reported.** Later crashing threads park, and the deadline covers a crash inside the watchdog itself.
 - **The deadline is skipped under a debugger**, since it exists to catch hangs and would otherwise kill the process a few seconds after the crash.
 - **Return addresses are resolved at `pc - 1`** on POSIX so a frame after a `noreturn` call maps to the call site rather than the next function or line.

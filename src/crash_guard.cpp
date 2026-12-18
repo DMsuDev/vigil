@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cwchar>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -39,6 +40,7 @@
     #include <semaphore.h>
     #include <signal.h>
     #include <sys/mman.h>
+    #include <sys/stat.h>
     #include <sys/types.h>
     #include <unistd.h>
 #endif
@@ -320,10 +322,10 @@ enum class UtcFormat
     Report
 };
 
-std::string FormatUtc(UtcFormat format)
+// Writes @p now as UTC into @p buffer. No allocation: it runs before the heap is trusted.
+void FormatUtc(UtcFormat format, std::time_t now, char (&buffer)[32]) noexcept
 {
-    const std::time_t now = std::time(nullptr);
-    std::tm           utc{};
+    std::tm utc{};
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
     gmtime_s(&utc, &now);
@@ -331,34 +333,162 @@ std::string FormatUtc(UtcFormat format)
     gmtime_r(&now, &utc);
 #endif
 
-    char buffer[64];
     const std::size_t written = (format == UtcFormat::FileName)
         ? std::strftime(buffer, sizeof(buffer), "%Y%m%d_%H%M%S", &utc)
         : std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &utc);
-    return written != 0 ? buffer : "unknown";
+    if (written == 0)
+        std::snprintf(buffer, sizeof(buffer), "unknown");
 }
 
-// Writes the report to the first candidate directory that accepts it.
-// Returns the file path, or an empty string if every candidate failed.
-std::string WriteReport(const char* reason, const std::string& trace)
+#if !defined(VIGIL_PLATFORM_WEB)
+
+// Minimal file primitives for the raw report: no allocation, no C++ streams.
+#if defined(VIGIL_PLATFORM_WINDOWS)
+
+using RawFile = HANDLE;
+
+RawFile OpenRawFile(const fs::path& dir, const char* name) noexcept
+{
+    wchar_t path[2048];
+    const wchar_t*    dirText = dir.c_str();
+    const std::size_t dirLen  = std::wcslen(dirText);
+    const std::size_t nameLen = std::strlen(name);
+    if (dirLen + 1 + nameLen + 1 > sizeof(path) / sizeof(path[0]))
+        return INVALID_HANDLE_VALUE;
+
+    std::wmemcpy(path, dirText, dirLen);
+    path[dirLen] = L'\0';
+    CreateDirectoryW(path, nullptr); // one level only; WriteReport() creates the rest
+
+    std::size_t length = dirLen;
+    path[length++] = L'\\';
+    for (std::size_t i = 0; i < nameLen; ++i)
+        path[length++] = static_cast<wchar_t>(name[i]); // the name is ASCII
+    path[length] = L'\0';
+
+    return CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+bool IsOpen(RawFile file) noexcept { return file != INVALID_HANDLE_VALUE; }
+
+void WriteRaw(RawFile file, const char* data, std::size_t size) noexcept
+{
+    DWORD written = 0;
+    WriteFile(file, data, static_cast<DWORD>(size), &written, nullptr);
+}
+
+void CloseRawFile(RawFile file) noexcept { CloseHandle(file); }
+
+#else
+
+using RawFile = int;
+
+RawFile OpenRawFile(const fs::path& dir, const char* name) noexcept
+{
+    char path[4096];
+    const int length = std::snprintf(path, sizeof(path), "%s/%s", dir.c_str(), name);
+    if (length < 0 || static_cast<std::size_t>(length) >= sizeof(path))
+        return -1;
+
+    mkdir(dir.c_str(), 0777); // one level only; WriteReport() creates the rest
+    return open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+}
+
+bool IsOpen(RawFile file) noexcept { return file >= 0; }
+
+void WriteRaw(RawFile file, const char* data, std::size_t size) noexcept
+{
+    while (size > 0)
+    {
+        const ssize_t written = write(file, data, size);
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written <= 0)
+            return;
+        data += written;
+        size -= static_cast<std::size_t>(written);
+    }
+}
+
+void CloseRawFile(RawFile file) noexcept { close(file); }
+
+#endif
+
+void WriteRawText(RawFile file, const char* text) noexcept
+{
+    WriteRaw(file, text, std::strlen(text));
+}
+
+// Writes the reason and the unsymbolized frames before anything allocates, so the
+// report exists even if symbolization hangs or crashes on a corrupted heap.
+// Returns the index of the directory written to, or -1.
+int WriteRawReport(const char* reason, void* const* frames, unsigned count,
+                   const char* name, const char* time) noexcept
+{
+    const auto& dirs = State().reportDirs;
+    for (std::size_t i = 0; i < dirs.size(); ++i)
+    {
+        const RawFile file = OpenRawFile(dirs[i], name);
+        if (!IsOpen(file))
+            continue;
+
+        char line[128];
+        std::snprintf(line, sizeof(line), "Vigil crash report\nTime:    %s UTC\nProcess: %lu\n\n",
+                      time, ProcessId());
+        WriteRawText(file, line);
+        WriteRawText(file, "Reason:\n");
+        WriteRawText(file, reason);
+        WriteRawText(file, "\n\nStack trace (unsymbolized):\n");
+
+        if (count == 0)
+            WriteRawText(file, "Not available.\n");
+        for (unsigned frame = 0; frame < count; ++frame)
+        {
+            std::snprintf(line, sizeof(line), "  #%-2u %p\n", frame, frames[frame]);
+            WriteRawText(file, line);
+        }
+
+        CloseRawFile(file);
+        return static_cast<int>(i);
+    }
+    return -1;
+}
+
+#else
+
+// Web reports synchronously, with no watchdog deadline to outlive.
+int WriteRawReport(const char*, void* const*, unsigned, const char*, const char*) noexcept
+{
+    return -1;
+}
+
+#endif // !defined(VIGIL_PLATFORM_WEB)
+
+// Writes the symbolized report over the raw one, or to the first candidate directory
+// that accepts it if no raw report was written. Returns the file path, or an empty
+// string if every candidate failed.
+std::string WriteReport(const char* reason, const std::string& trace,
+                        const char* name, const char* time, int rawDir)
 {
     try
     {
-        const std::string name = "crash_" + FormatUtc(UtcFormat::FileName)
-                               + "_" + std::to_string(ProcessId()) + ".txt";
-
-        for (const fs::path& dir : State().reportDirs)
+        const auto& dirs = State().reportDirs;
+        for (std::size_t i = 0; i < dirs.size(); ++i)
         {
-            std::error_code ec;
-            fs::create_directories(dir, ec);
+            if (rawDir >= 0 && i != static_cast<std::size_t>(rawDir))
+                continue;
 
-            const fs::path path = dir / name;
-            std::ofstream  file(path);
+            std::error_code ec;
+            fs::create_directories(dirs[i], ec);
+
+            const fs::path path = dirs[i] / name;
+            std::ofstream  file(path, std::ios::trunc);
             if (!file)
                 continue;
 
             file << "Vigil crash report\n"
-                 << "Time:    " << FormatUtc(UtcFormat::Report) << " UTC\n"
+                 << "Time:    " << time << " UTC\n"
                  << "Process: " << ProcessId() << "\n\n"
                  << "Reason:\n" << reason << "\n\n"
                  << "Stack trace:\n" << (trace.empty() ? "Not available." : trace) << '\n';
@@ -367,6 +497,10 @@ std::string WriteReport(const char* reason, const std::string& trace)
             if (!file.fail())
                 return path.string();
         }
+
+        // The rewrite failed, but the raw report is still on disk.
+        if (rawDir >= 0)
+            return (dirs[static_cast<std::size_t>(rawDir)] / name).string();
     }
     catch (...) {}
 
@@ -376,14 +510,31 @@ std::string WriteReport(const char* reason, const std::string& trace)
 // Builds and delivers the crash report.
 [[noreturn]] VIGIL_NOINLINE void Report()
 {
-    const std::string trace  = CaptureTrace();
-    const char*       reason = State().reason.load(std::memory_order_relaxed);
+    auto& state = State();
 
-    // 1. Report file: independent of Vigil's logging locks, so it persists the crash even
-    //    when the faulting thread died holding LogSystem or sink locks.
-    const std::string path = WriteReport(reason, trace);
+    // This acquire load pairs with the release store in SignalCrash(), so the
+    // frames and the reason are fully visible after it.
+    const unsigned    count  = state.frameCount.load(std::memory_order_acquire);
+    const char*       reason = state.reason.load(std::memory_order_relaxed);
+    const std::time_t now    = std::time(nullptr);
 
-    // 2. Log: takes the registry and sink locks, which the faulting thread may still hold.
+    char time[32];
+    char stamp[32];
+    char name[96];
+    FormatUtc(UtcFormat::Report, now, time);
+    FormatUtc(UtcFormat::FileName, now, stamp);
+    std::snprintf(name, sizeof(name), "crash_%s_%lu.txt", stamp, ProcessId());
+
+    // 1. Raw report: reason and addresses, written before the first allocation.
+    const int rawDir = WriteRawReport(reason, state.frames, count, name, time);
+
+    const std::string trace = CaptureTrace();
+
+    // 2. Symbolized report: independent of Vigil's logging locks, so it persists the crash
+    //    even when the faulting thread died holding LogSystem or sink locks.
+    const std::string path = WriteReport(reason, trace, name, time, rawDir);
+
+    // 3. Log: takes the registry and sink locks, which the faulting thread may still hold.
     std::string message = std::string("Fatal error:\n") + reason;
     if (!trace.empty())
         message += "\n\n" + trace + '\n';
@@ -392,7 +543,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
     Emit(path.empty() ? std::string("Crash report could not be written.")
                       : "Crash report written to " + path);
 
-    // 3. User callback: arbitrary code that may block, allocate, or crash. It runs last so
+    // 4. User callback: arbitrary code that may block, allocate, or crash. It runs last so
     //    it can never prevent the steps above.
     if (State().callback)
     {
