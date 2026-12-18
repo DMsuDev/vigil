@@ -237,7 +237,8 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 - **Uninitialized use never throws from free functions and macros.** They print one warning to `stderr` (in every build) and drop the message, and additionally assert in builds with `VIGIL_ENABLE_ASSERTS`. `Create`, `Main`, and `Get` do throw `std::logic_error` because they must return a reference.
 - **Macros do not capture source locations.** `VIGIL_LOG_*` expand to `if constexpr` plus a call to `vigil::Log`, so they are strictly a compile-time stripping mechanism; only assertions record a `SourceLocation`.
 - **Free functions and macros hold their own reference to the main logger.** `SetMain()` and `Shutdown()` can replace it while other threads log, and each call finishes on the logger it started with. A `Logger&` from `Main()`, `Get()` or `Create()` has no such protection: `SetMain()`, `Remove()` and `Shutdown()` still invalidate it.
-- **Removing or replacing a logger also drops its name in spdlog.** `Remove()` and `SetMain()` call `spdlog::drop(name)` so the name can be reused.
+- **Removing or replacing a logger also drops its name in spdlog.** `Remove()` and `SetMain()` call `spdlog::drop(name)` so the name can be reused. A failed `Init()` drops the main logger's name too, but only if that call registered it.
+- **`Shutdown()` calls `spdlog::shutdown()`.** It drains and destroys the async thread pool, which the crash and assert paths also rely on, and it drops every logger in spdlog's registry, including spdlog loggers the application created itself.
 - **File sinks are lazy by default and thread-safe.** A missing file never aborts logging, and unused loggers never leave empty `.log` files unless `FileCreationMode::Immediate` is explicitly requested.
 - **`LevelChangeEvent` and `FlushEvent` hold `string_view`s.** Names are copied into locals while the lock is held so the view stays valid when the callback runs afterwards.
 

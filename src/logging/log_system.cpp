@@ -405,11 +405,13 @@ void LogSystem::Init(const LogSystemConfig& config)
 
     if (IsInitialized()) return;
 
+    std::string mainName;
+    bool        mainRegistered = false;
+
     try
     {
         const LoggerConfig& main = config.Main;
-        const std::string mainName =
-            main.Name.empty() ? std::string{"Main"} : main.Name;
+        mainName = main.Name.empty() ? std::string{"Main"} : main.Name;
 
         g_Async          = config.Async;
         g_AsyncQueueSize = config.AsyncQueueSize;
@@ -434,6 +436,7 @@ void LogSystem::Init(const LogSystemConfig& config)
 
         auto impl    = CreateLoggerImpl(mainName, g_ConsoleSink, g_SharedFileSink,
                                         mainAsync, main.Level);
+        mainRegistered = true;
         PublishMain(CreateShared<Logger>(impl));
         spdlog::set_default_logger(impl->SpdLogger());
 
@@ -445,6 +448,11 @@ void LogSystem::Init(const LogSystemConfig& config)
     catch (const std::exception& ex)
     {
         std::fprintf(stderr, "[Vigil] Log init failed: %s\n", ex.what());
+
+        // Free the name for the next Init(). Only if this call registered it: on a
+        // name clash the registered logger is the application's own spdlog logger.
+        if (mainRegistered)
+            spdlog::drop(mainName);
 
         PublishMain(nullptr);
         g_ConsoleSink.reset();
