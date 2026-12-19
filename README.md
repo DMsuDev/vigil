@@ -28,12 +28,10 @@
 
 ## Overview
 
-**Vigil** is a C++ utility library that brings together common tools for application development, including structured logging, assertions, and crash handling. Its logging system is built on top of [spdlog](https://github.com/gabime/spdlog). Overall, the library serves as a shared set of utilities for my own projects.
-
-Vigil supports **C++17 and later** on **Linux**, **Windows**, **macOS** and **WebAssembly (Emscripten)**.
+**Vigil** is a C++ library that helps you see what your program was doing, especially when it fails. A crash handler records fatal signals and unhandled exceptions with a stack trace and a report on disk. Structured logging (built on [spdlog](https://github.com/gabime/spdlog)), assertions and scoped timing cover the rest of the run. It is also the shared set of utilities behind my own projects.
 
 <div align="center">
-  <img width="740" src="docs/images/vigil-terminal.svg" alt="Vigil Console Output Demo">
+  <img width="740" src="docs/images/vigil-terminal.svg" alt="Vigil console output demo">
 </div>
 
 ## Features
@@ -65,7 +63,7 @@ FetchContent_MakeAvailable(vigil)
 target_link_libraries(my_app PRIVATE vigil::vigil)
 ```
 
-See the [Getting started](docs/getting-started.md#adding-vigil-to-your-project) guide for additional integration options and configuration details.
+The [Getting started](docs/getting-started.md#adding-vigil-to-your-project) guide covers other ways to integrate Vigil and its CMake options.
 
 ### 2. Basic usage
 
@@ -102,6 +100,8 @@ int main()
 }
 ```
 
+**Console output:**
+
 ```text
 [02:52:42] [MyApp] Application started: version 1.0
 [02:52:42] [MyApp] Config file not found, using defaults.
@@ -109,7 +109,7 @@ int main()
 ```
 
 > [!TIP]
-> Call `LogSystem::Init()` once at startup and `LogSystem::Shutdown()` before exit. Free functions and `VIGIL_LOG_*` macros are equivalent; see [Writing Messages](docs/guide/writing-messages.md) and [Configuration](docs/guide/configuration.md).
+> Call `LogSystem::Init()` once at startup and `LogSystem::Shutdown()` before exit. Free functions and `VIGIL_LOG_*` macros are equivalent. See [Writing Messages](docs/guide/writing-messages.md) and [Configuration](docs/guide/configuration.md).
 
 ## Documentation
 
@@ -122,16 +122,16 @@ int main()
 
 ## Examples
 
-Fully worked examples covering the library's features are available under [`examples/`](examples/):
+The programs in [`examples/`](examples/) show each feature in a working build:
 
 | Example        | Source                                                                    | Covers                                               |
 | :------------- | :------------------------------------------------------------------------ | :--------------------------------------------------- |
+| Crash handling | [`crash_guard_example.cpp`](examples/diagnostics/crash_guard_example.cpp) | Exception capture and OS signal handling             |
 | Logging        | [`logger_example.cpp`](examples/logging/logger_example.cpp)               | Basic configuration, file sinks, rate limits, levels |
 | Async logging  | [`async_example.cpp`](examples/logging/async_example.cpp)                 | Call-site latency, queue draining, mixed sync/async  |
 | Assertions     | [`assert_example.cpp`](examples/diagnostics/assert_example.cpp)           | Assertion macros, failures, and CLI dispatch         |
 | Scoped logging | [`scoped_example.cpp`](examples/logging/scoped_example.cpp)               | Function scopes, nested scopes, and manual markers   |
 | Hooks          | [`hooks_example.cpp`](examples/logging/hooks_example.cpp)                 | Hook configuration, cleanup, and events              |
-| Crash handling | [`crash_guard_example.cpp`](examples/diagnostics/crash_guard_example.cpp) | Exception capture and OS signal handling             |
 
 > [!NOTE]
 > Examples are built with `VIGIL_BUILD_EXAMPLES=ON`.
@@ -147,5 +147,5 @@ Vigil is licensed under the [MIT License](LICENSE).
 <br>
 
 <p align="center">
-  <img src="docs/images/vigil-footer.svg" alt="Vigil Footer Banner" width="100%">
+  <img src="docs/images/vigil-footer.svg" alt="Thanks for watching over your code with Vigil" width="100%">
 </p>
