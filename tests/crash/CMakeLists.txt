@@ -90,6 +90,10 @@ set(vigil_crash_expect_bad_alloc      "bad_alloc|bad allocation")
 set(vigil_crash_expect_bad_alloc_handler "operator new failure")
 set(vigil_crash_expect_stack_overflow "Segmentation fault|Stack overflow")
 set(vigil_crash_expect_thread_stack_overflow "Segmentation fault|Stack overflow")
+if(APPLE)
+  # macOS raises SIGBUS, not SIGSEGV, when a secondary thread hits its stack guard page.
+  string(APPEND vigil_crash_expect_thread_stack_overflow "|Bus error")
+endif()
 set(vigil_crash_expect_invalid_param  "invalid parameter")
 
 foreach(trigger IN LISTS VIGIL_CRASH_TRIGGERS)
