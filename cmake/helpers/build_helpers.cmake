@@ -608,10 +608,23 @@ function(vigil_configure_coverage_target)
       "if(NOT _show_res EQUAL 0)\n"
       "  message(FATAL_ERROR \"[Vigil] llvm-cov show failed (exit code \${_show_res}).\")\n"
       "endif()\n"
+      "execute_process(\n"
+      "  COMMAND \"\${LLVM_COV}\" export \${_objects}\n"
+      "          \"-instr-profile=\${PROFDATA}\"\n"
+      "          \"-format=lcov\"\n"
+      "          \"${_src_dir}\"\n"
+      "          \"${_inc_dir}\"\n"
+      "  OUTPUT_FILE \"\${LCOV_INFO}\"\n"
+      "  RESULT_VARIABLE _export_res\n"
+      ")\n"
+      "if(NOT _export_res EQUAL 0)\n"
+      "  message(FATAL_ERROR \"[Vigil] llvm-cov export failed (exit code \${_export_res}).\")\n"
+      "endif()\n"
     )
 
     add_custom_target(coverage
       COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_prof_dir}" "${_report_dir}" "${_profdata}"
+              "${_bin_dir}/coverage.info"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${_prof_dir}"
 
       COMMAND "${CMAKE_COMMAND}" -E env "LLVM_PROFILE_FILE=${_prof_dir}/default-%p.profraw"
@@ -625,6 +638,7 @@ function(vigil_configure_coverage_target)
               "-DPROF_DIR=${_prof_dir}"
               "-DPROFDATA=${_profdata}"
               "-DREPORT_DIR=${_report_dir}"
+              "-DLCOV_INFO=${_bin_dir}/coverage.info"
               "-DLLVM_PROFDATA=${VIGIL_LLVM_PROFDATA_EXECUTABLE}"
               "-DLLVM_COV=${VIGIL_LLVM_COV_EXECUTABLE}"
               "-DTEST_BIN=$<TARGET_FILE:vigil_tests>"
