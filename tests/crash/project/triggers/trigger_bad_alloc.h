@@ -11,14 +11,17 @@
 
 #pragma once
 
-#include "vigil/detail/compiler_attributes.h"
-
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <new>
 
 namespace vigil::crash_triggers {
+
+// A volatile store makes the allocation observable: GCC 13 at -O2 drops an
+// ::operator new whose result is unused, so the failure never happens.
+inline void* volatile g_AllocationSink = nullptr;
 
 // An uncaught std::bad_alloc, reported through std::terminate.
 [[noreturn]] inline void TriggerBadAlloc()
@@ -30,9 +33,8 @@ namespace vigil::crash_triggers {
 [[noreturn]] inline void TriggerOperatorNewFailure()
 {
     volatile std::size_t size = std::numeric_limits<std::size_t>::max();
-    void* allocation = ::operator new(size);
-    (void)allocation;
-    VIGIL_UNREACHABLE();
+    g_AllocationSink = ::operator new(size);
+    std::abort(); // not reached; abort keeps a fall-through loud instead of undefined
 }
 
 // A failed operator new, caught: without HandleAllocationFailure it must stay recoverable.
@@ -41,8 +43,8 @@ inline void RecoverFromBadAlloc()
     try
     {
         volatile std::size_t size = std::numeric_limits<std::size_t>::max();
-        void* allocation = ::operator new(size);
-        ::operator delete(allocation);
+        g_AllocationSink = ::operator new(size);
+        ::operator delete(g_AllocationSink);
     }
     catch (const std::bad_alloc&)
     {
