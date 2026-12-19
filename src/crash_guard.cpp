@@ -6,6 +6,7 @@
 #include "vigil/crash_guard.h"
 
 #include "trace/stack_trace.h"
+#include "logging/detail/async_drain.h"
 
 #include "vigil/detail/compiler_attributes.h"
 #include "vigil/detail/debugger.h"
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cwchar>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -37,6 +39,8 @@
     #include <fcntl.h>
     #include <semaphore.h>
     #include <signal.h>
+    #include <sys/mman.h>
+    #include <sys/stat.h>
     #include <sys/types.h>
     #include <unistd.h>
 #endif
@@ -88,10 +92,17 @@ struct CrashState
     // Written by the crashing thread, read by the watchdog after it is woken.
     std::atomic<const char*> reason{"Unknown fatal error"};
     std::atomic<unsigned>    frameCount{0};
+
+    // Address that caused the fault, when the signal reports one (POSIX only).
+    std::atomic<bool>          hasFaultAddress{false};
+    std::atomic<std::uintptr_t> faultAddress{0};
     void*                    frames[Constants::MaxFrames]{};
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
     pid_t ownerPid{0};                  // Process that owns the watchdog thread.
+
+    // Handlers that were active before Install(), indexed like FatalSignals.
+    struct sigaction previousActions[5]{};
 #endif
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
@@ -112,7 +123,31 @@ CrashState& State()
 }
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
-thread_local char g_AltStackBuffer[Constants::AltStackSize];
+// Alternate signal stack of the calling thread, mapped by InstallThreadAltStack().
+// A thread_local array would cost every thread of the process 64 KiB of static
+// TLS, including threads that never ask for it.
+struct AltStack
+{
+    void* base{nullptr};
+
+    AltStack() = default;
+    AltStack(const AltStack&) = delete;
+    AltStack& operator=(const AltStack&) = delete;
+
+    // Runs at thread exit: stop the kernel using the stack before unmapping it.
+    ~AltStack()
+    {
+        if (!base)
+            return;
+
+        stack_t disable{};
+        disable.ss_flags = SS_DISABLE;
+        sigaltstack(&disable, nullptr);
+        munmap(base, Constants::AltStackSize);
+    }
+};
+
+thread_local AltStack t_AltStack;
 #endif
 
 // =============================================================================
@@ -195,10 +230,16 @@ void WakeWatchdog() noexcept
 {
 #if defined(VIGIL_PLATFORM_WINDOWS)
     if (!SetEvent(State().wake)) HardExit();
-#elif defined(VIGIL_PLATFORM_MACOS)
-    if (sem_post(State().wake) != 0) HardExit();
 #else
-    if (sem_post(&State().wake) != 0) HardExit();
+    // Two waiters: the watchdog and the deadline thread.
+    for (int waiter = 0; waiter < 2; ++waiter)
+    {
+    #if defined(VIGIL_PLATFORM_MACOS)
+        if (sem_post(State().wake) != 0) HardExit();
+    #else
+        if (sem_post(&State().wake) != 0) HardExit();
+    #endif
+    }
 #endif
 }
 
@@ -241,14 +282,19 @@ void ArmDeadline() noexcept
 
 #else
 
-void ArmDeadline() noexcept
+// Started by Install() and woken together with the watchdog. A thread rather than
+// alarm(): an application that blocks or handles SIGALRM cannot disable it.
+[[noreturn]] void DeadlineMain() noexcept
 {
-    struct sigaction action{};
-    action.sa_handler = [](int) { HardExit(); };
-    sigemptyset(&action.sa_mask);
+    WaitForCrash();
 
-    if (sigaction(SIGALRM, &action, nullptr) != 0) HardExit();
-    alarm(Constants::DeadlineSeconds);
+    // A developer with a debugger needs time to inspect.
+    if (State().debuggerAtInstall)
+        Park();
+
+    timespec remaining{ static_cast<time_t>(Constants::DeadlineSeconds), 0 };
+    while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR) {}
+    HardExit();
 }
 
 #endif
@@ -294,10 +340,10 @@ enum class UtcFormat
     Report
 };
 
-std::string FormatUtc(UtcFormat format)
+// Writes @p now as UTC into @p buffer. No allocation: it runs before the heap is trusted.
+void FormatUtc(UtcFormat format, std::time_t now, char (&buffer)[32]) noexcept
 {
-    const std::time_t now = std::time(nullptr);
-    std::tm           utc{};
+    std::tm utc{};
 
 #if defined(VIGIL_PLATFORM_WINDOWS)
     gmtime_s(&utc, &now);
@@ -305,42 +351,175 @@ std::string FormatUtc(UtcFormat format)
     gmtime_r(&now, &utc);
 #endif
 
-    char buffer[64];
     const std::size_t written = (format == UtcFormat::FileName)
         ? std::strftime(buffer, sizeof(buffer), "%Y%m%d_%H%M%S", &utc)
         : std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &utc);
-    return written != 0 ? buffer : "unknown";
+    if (written == 0)
+        std::snprintf(buffer, sizeof(buffer), "unknown");
 }
 
-// Writes the report to the first candidate directory that accepts it.
-// Returns the file path, or an empty string if every candidate failed.
-std::string WriteReport(const char* reason, const std::string& trace)
+#if !defined(VIGIL_PLATFORM_WEB)
+
+// Minimal file primitives for the raw report: no allocation, no C++ streams.
+#if defined(VIGIL_PLATFORM_WINDOWS)
+
+using RawFile = HANDLE;
+
+RawFile OpenRawFile(const fs::path& dir, const char* name) noexcept
+{
+    wchar_t path[2048];
+    const wchar_t*    dirText = dir.c_str();
+    const std::size_t dirLen  = std::wcslen(dirText);
+    const std::size_t nameLen = std::strlen(name);
+    if (dirLen + 1 + nameLen + 1 > sizeof(path) / sizeof(path[0]))
+        return INVALID_HANDLE_VALUE;
+
+    std::wmemcpy(path, dirText, dirLen);
+    path[dirLen] = L'\0';
+    CreateDirectoryW(path, nullptr); // one level only; WriteReport() creates the rest
+
+    std::size_t length = dirLen;
+    path[length++] = L'\\';
+    for (std::size_t i = 0; i < nameLen; ++i)
+        path[length++] = static_cast<wchar_t>(name[i]); // the name is ASCII
+    path[length] = L'\0';
+
+    return CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+bool IsOpen(RawFile file) noexcept { return file != INVALID_HANDLE_VALUE; }
+
+void WriteRaw(RawFile file, const char* data, std::size_t size) noexcept
+{
+    DWORD written = 0;
+    WriteFile(file, data, static_cast<DWORD>(size), &written, nullptr);
+}
+
+void CloseRawFile(RawFile file) noexcept { CloseHandle(file); }
+
+#else
+
+using RawFile = int;
+
+RawFile OpenRawFile(const fs::path& dir, const char* name) noexcept
+{
+    char path[4096];
+    const int length = std::snprintf(path, sizeof(path), "%s/%s", dir.c_str(), name);
+    if (length < 0 || static_cast<std::size_t>(length) >= sizeof(path))
+        return -1;
+
+    mkdir(dir.c_str(), 0777); // one level only; WriteReport() creates the rest
+    return open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+}
+
+bool IsOpen(RawFile file) noexcept { return file >= 0; }
+
+void WriteRaw(RawFile file, const char* data, std::size_t size) noexcept
+{
+    while (size > 0)
+    {
+        const ssize_t written = write(file, data, size);
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written <= 0)
+            return;
+        data += written;
+        size -= static_cast<std::size_t>(written);
+    }
+}
+
+void CloseRawFile(RawFile file) noexcept { close(file); }
+
+#endif
+
+void WriteRawText(RawFile file, const char* text) noexcept
+{
+    WriteRaw(file, text, std::strlen(text));
+}
+
+// Writes the reason and the unsymbolized frames before anything allocates, so the
+// report exists even if symbolization hangs or crashes on a corrupted heap.
+// Returns the index of the directory written to, or -1.
+int WriteRawReport(const char* reason, const char* details, void* const* frames, unsigned count,
+                   const char* name, const char* time) noexcept
+{
+    const auto& dirs = State().reportDirs;
+    for (std::size_t i = 0; i < dirs.size(); ++i)
+    {
+        const RawFile file = OpenRawFile(dirs[i], name);
+        if (!IsOpen(file))
+            continue;
+
+        char line[128];
+        std::snprintf(line, sizeof(line), "Vigil crash report\nTime:    %s UTC\nProcess: %lu\n\n",
+                      time, ProcessId());
+        WriteRawText(file, line);
+        WriteRawText(file, "Reason:\n");
+        WriteRawText(file, reason);
+        WriteRawText(file, details);
+        WriteRawText(file, "\n\nStack trace (unsymbolized):\n");
+
+        if (count == 0)
+            WriteRawText(file, "Not available.\n");
+        for (unsigned frame = 0; frame < count; ++frame)
+        {
+            std::snprintf(line, sizeof(line), "  #%-2u %p\n", frame, frames[frame]);
+            WriteRawText(file, line);
+        }
+
+        CloseRawFile(file);
+        return static_cast<int>(i);
+    }
+    return -1;
+}
+
+#else
+
+// Web reports synchronously, with no watchdog deadline to outlive.
+int WriteRawReport(const char*, const char*, void* const*, unsigned, const char*, const char*) noexcept
+{
+    return -1;
+}
+
+#endif // !defined(VIGIL_PLATFORM_WEB)
+
+// Writes the symbolized report over the raw one, or to the first candidate directory
+// that accepts it if no raw report was written. Returns the file path, or an empty
+// string if every candidate failed.
+std::string WriteReport(const char* reason, const char* details, const std::string& trace,
+                        const char* name, const char* time, int rawDir)
 {
     try
     {
-        const std::string name = "crash_" + FormatUtc(UtcFormat::FileName)
-                               + "_" + std::to_string(ProcessId()) + ".txt";
-
-        for (const fs::path& dir : State().reportDirs)
+        const auto& dirs = State().reportDirs;
+        for (std::size_t i = 0; i < dirs.size(); ++i)
         {
-            std::error_code ec;
-            fs::create_directories(dir, ec);
+            if (rawDir >= 0 && i != static_cast<std::size_t>(rawDir))
+                continue;
 
-            const fs::path path = dir / name;
-            std::ofstream  file(path);
+            std::error_code ec;
+            fs::create_directories(dirs[i], ec);
+
+            const fs::path path = dirs[i] / name;
+            std::ofstream  file(path, std::ios::trunc);
             if (!file)
                 continue;
 
             file << "Vigil crash report\n"
-                 << "Time:    " << FormatUtc(UtcFormat::Report) << " UTC\n"
+                 << "Time:    " << time << " UTC\n"
                  << "Process: " << ProcessId() << "\n\n"
-                 << "Reason:\n" << reason << "\n\n"
+                 << "Reason:\n" << reason << details << "\n\n"
                  << "Stack trace:\n" << (trace.empty() ? "Not available." : trace) << '\n';
             file.close();
 
             if (!file.fail())
                 return path.string();
         }
+
+        // The rewrite failed, but the raw report is still on disk.
+        if (rawDir >= 0)
+            return (dirs[static_cast<std::size_t>(rawDir)] / name).string();
     }
     catch (...) {}
 
@@ -350,15 +529,40 @@ std::string WriteReport(const char* reason, const std::string& trace)
 // Builds and delivers the crash report.
 [[noreturn]] VIGIL_NOINLINE void Report()
 {
-    const std::string trace  = CaptureTrace();
-    const char*       reason = State().reason.load(std::memory_order_relaxed);
+    auto& state = State();
 
-    // 1. Report file: independent of Vigil's logging locks, so it persists the crash even
-    //    when the faulting thread died holding LogSystem or sink locks.
-    const std::string path = WriteReport(reason, trace);
+    // This acquire load pairs with the release store in SignalCrash(), so the
+    // frames and the reason are fully visible after it.
+    const unsigned    count  = state.frameCount.load(std::memory_order_acquire);
+    const char*       reason = state.reason.load(std::memory_order_relaxed);
 
-    // 2. Log: takes the registry and sink locks, which the faulting thread may still hold.
-    std::string message = std::string("Fatal error:\n") + reason;
+    // Extra lines under the reason in the report and the log; CrashInfo::reason stays short.
+    char details[64] = "";
+    if (state.hasFaultAddress.load(std::memory_order_relaxed))
+    {
+        std::snprintf(details, sizeof(details), "\nFault address: 0x%016llx",
+                      static_cast<unsigned long long>(state.faultAddress.load(std::memory_order_relaxed)));
+    }
+    const std::time_t now    = std::time(nullptr);
+
+    char time[32];
+    char stamp[32];
+    char name[96];
+    FormatUtc(UtcFormat::Report, now, time);
+    FormatUtc(UtcFormat::FileName, now, stamp);
+    std::snprintf(name, sizeof(name), "crash_%s_%lu.txt", stamp, ProcessId());
+
+    // 1. Raw report: reason and addresses, written before the first allocation.
+    const int rawDir = WriteRawReport(reason, details, state.frames, count, name, time);
+
+    const std::string trace = CaptureTrace();
+
+    // 2. Symbolized report: independent of Vigil's logging locks, so it persists the crash
+    //    even when the faulting thread died holding LogSystem or sink locks.
+    const std::string path = WriteReport(reason, details, trace, name, time, rawDir);
+
+    // 3. Log: takes the registry and sink locks, which the faulting thread may still hold.
+    std::string message = std::string("Fatal error:\n") + reason + details;
     if (!trace.empty())
         message += "\n\n" + trace + '\n';
     Emit(message);
@@ -366,7 +570,7 @@ std::string WriteReport(const char* reason, const std::string& trace)
     Emit(path.empty() ? std::string("Crash report could not be written.")
                       : "Crash report written to " + path);
 
-    // 3. User callback: arbitrary code that may block, allocate, or crash. It runs last so
+    // 4. User callback: arbitrary code that may block, allocate, or crash. It runs last so
     //    it can never prevent the steps above.
     if (State().callback)
     {
@@ -379,8 +583,14 @@ std::string WriteReport(const char* reason, const std::string& trace)
         try { State().callback(info); } catch (...) {}
     }
 
-    std::fflush(nullptr);
+    // Break first: if the async worker is the thread that crashed, the drain below
+    // waits for it until the deadline, which is not armed when a debugger is attached.
     VIGIL_DEBUGBREAK_IF_ATTACHED();
+
+    // Async loggers only queue a flush; write what is queued before the process ends.
+    detail::DrainAsyncLogging();
+
+    std::fflush(nullptr);
 
     HardExit();
 }
@@ -399,7 +609,9 @@ std::string WriteReport(const char* reason, const std::string& trace)
 [[noreturn]] VIGIL_NOINLINE void SignalCrash(
     const char* reason,
     unsigned    handlerFrames = 0,
-    bool        captureFrames = true) noexcept
+    bool        captureFrames = true,
+    const void* faultAddress  = nullptr,
+    bool        hasFault      = false) noexcept
 {
     // Only the first crash is reported; the deadline timer covers a crash
     // inside the watchdog itself.
@@ -414,6 +626,8 @@ std::string WriteReport(const char* reason, const std::string& trace)
 #endif
 
     State().reason.store(reason, std::memory_order_relaxed);
+    State().faultAddress.store(reinterpret_cast<std::uintptr_t>(faultAddress), std::memory_order_relaxed);
+    State().hasFaultAddress.store(hasFault, std::memory_order_relaxed);
 
     const unsigned count = captureFrames
         ? CaptureFrames(Constants::InternalFrames + handlerFrames)
@@ -434,9 +648,11 @@ std::string WriteReport(const char* reason, const std::string& trace)
 {
     WaitForCrash();
 
+#if defined(VIGIL_PLATFORM_WINDOWS)
     // The deadline guards against hangs; a developer with a debugger needs time to inspect.
     if (!State().debuggerAtInstall)
         ArmDeadline();
+#endif
 
     Report();
 }
@@ -464,6 +680,9 @@ void StartWatchdog()
 #endif
 
     std::thread(WatchdogMain).detach();
+#if !defined(VIGIL_PLATFORM_WINDOWS)
+    std::thread(DeadlineMain).detach();
+#endif
 }
 
 #endif // !defined(VIGIL_PLATFORM_WEB)
@@ -480,6 +699,12 @@ void AppendReason(char* buffer, std::size_t capacity, const char* text) noexcept
         return;
 
     std::snprintf(buffer + used, capacity - used, "%s", text);
+}
+
+// Installed only with CrashHandlerConfig::HandleAllocationFailure.
+[[noreturn]] void OnNewFailure()
+{
+    SignalCrash("std::bad_alloc / operator new failure", 1);
 }
 
 [[noreturn]] void OnTerminate()
@@ -520,11 +745,6 @@ void AppendReason(char* buffer, std::size_t capacity, const char* text) noexcept
 [[noreturn]] void OnPureCall()
 {
     SignalCrash("Pure virtual function call", 1);
-}
-
-[[noreturn]] void OnNewFailure()
-{
-    SignalCrash("std::bad_alloc / operator new failure", 1);
 }
 
 [[noreturn]] void OnAbort(int)
@@ -578,6 +798,9 @@ const char* DescribeException(DWORD code) noexcept
     }
 }
 
+// The filter that was active before Install(), normally the CRT's.
+LPTOP_LEVEL_EXCEPTION_FILTER g_PreviousFilter = nullptr;
+
 LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
 {
     if (!info || !info->ExceptionRecord)
@@ -587,6 +810,11 @@ LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
 
     if (code == Constants::ThreadNameException)
         return EXCEPTION_CONTINUE_SEARCH;
+
+    // The CRT's filter makes the exception current and calls std::terminate(), so
+    // OnTerminate() can report its what(). Without it the message is lost.
+    if (code == Constants::CxxExceptionCode && g_PreviousFilter)
+        g_PreviousFilter(info);
 
     // Returning EXCEPTION_EXECUTE_HANDLER here would let the OS kill the process
     // before the watchdog finishes, so every path parks the thread instead.
@@ -598,15 +826,19 @@ LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info)
 
 void InstallPlatformHandlers()
 {
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    // Keep the flags the application already set.
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    _CrtSetReportMode(_CRT_ASSERT, 0);
-    _CrtSetReportMode(_CRT_ERROR,  0);
 
-    SetUnhandledExceptionFilter(OnUnhandledException);
+    // Debug CRT: print asserts and errors to stderr instead of opening a dialog.
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR,  _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR,  _CRTDBG_FILE_STDERR);
+
+    g_PreviousFilter = SetUnhandledExceptionFilter(OnUnhandledException);
     _set_purecall_handler(&OnPureCall);
     _set_invalid_parameter_handler(&OnInvalidParameter);
-    std::set_new_handler(&OnNewFailure);
 
     // SEH already covers access violations, FPU faults and illegal instructions.
     signal(SIGABRT, &OnAbort);
@@ -634,11 +866,34 @@ const char* DescribeSignal(int signum) noexcept
     }
 }
 
+constexpr int FatalSignals[] = { SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS };
+static_assert(sizeof(FatalSignals) / sizeof(FatalSignals[0])
+              == sizeof(CrashState::previousActions) / sizeof(CrashState::previousActions[0]),
+              "one saved action per fatal signal");
+
 // Warning: Only async-signal-safe calls permitted here.
 // Hidden from the trace: OnFatalSignal itself and the kernel's signal trampoline.
-[[noreturn]] void OnFatalSignal(int signum)
+void OnFatalSignal(int signum, siginfo_t* info, void* /*context*/)
 {
-    SignalCrash(DescribeSignal(signum), /*handlerFrames=*/2);
+    // fork() does not copy threads, so a child has no watchdog. Hand the signal back
+    // to the handler that was active before Install(): the re-raised signal is
+    // delivered under it when this handler returns.
+    if (getpid() != State().ownerPid)
+    {
+        for (std::size_t i = 0; i < sizeof(FatalSignals) / sizeof(FatalSignals[0]); ++i)
+        {
+            if (FatalSignals[i] == signum)
+                sigaction(signum, &State().previousActions[i], nullptr);
+        }
+        raise(signum);
+        return;
+    }
+
+    // si_addr is meaningful only for faults the kernel raised (si_code > 0), not
+    // for abort() or kill().
+    const bool hasFault = info && info->si_code > 0 && signum != SIGABRT;
+    SignalCrash(DescribeSignal(signum), /*handlerFrames=*/2, /*captureFrames=*/true,
+                hasFault ? info->si_addr : nullptr, hasFault);
 }
 
 void InstallPlatformHandlers()
@@ -649,13 +904,13 @@ void InstallPlatformHandlers()
     backtrace(&probe, 1);
 
     struct sigaction action{};
-    action.sa_handler = OnFatalSignal;
-    action.sa_flags   = SA_ONSTACK | SA_RESTART;
+    action.sa_sigaction = OnFatalSignal;
+    action.sa_flags     = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
     sigemptyset(&action.sa_mask);
 
-    for (int sig : { SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS })
+    for (std::size_t i = 0; i < sizeof(FatalSignals) / sizeof(FatalSignals[0]); ++i)
     {
-        if (sigaction(sig, &action, nullptr) != 0)
+        if (sigaction(FatalSignals[i], &action, &State().previousActions[i]) != 0)
             HardExit();
     }
 }
@@ -694,12 +949,20 @@ std::vector<fs::path> ResolveReportDirs(const fs::path& preferred)
 
 void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirectory)
 {
+    CrashHandlerConfig config;
+    config.Callback        = std::move(callback);
+    config.ReportDirectory = reportDirectory;
+    InstallWith(config);
+}
+
+void CrashHandler::InstallWith(const CrashHandlerConfig& config)
+{
     auto& state = State();
     if (state.installed.exchange(true, std::memory_order_acq_rel))
         return;
 
-    state.callback          = std::move(callback);
-    state.reportDirs        = ResolveReportDirs(reportDirectory);
+    state.callback          = config.Callback;
+    state.reportDirs        = ResolveReportDirs(config.ReportDirectory);
     state.debuggerAtInstall = detail::IsDebuggerAttached();
 
 #if !defined(VIGIL_PLATFORM_WINDOWS) && !defined(VIGIL_PLATFORM_WEB)
@@ -714,6 +977,9 @@ void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirecto
 
     std::set_terminate(&OnTerminate);
     InstallPlatformHandlers();
+
+    if (config.HandleAllocationFailure)
+        std::set_new_handler(&OnNewFailure);
 }
 
 void CrashHandler::InstallThreadAltStack() noexcept
@@ -725,9 +991,19 @@ void CrashHandler::InstallThreadAltStack() noexcept
     ULONG bytes = Constants::StackGuaranteeBytes;
     SetThreadStackGuarantee(&bytes);
 #elif !defined(VIGIL_PLATFORM_WEB)
+    AltStack& alt = t_AltStack;
+    if (!alt.base)
+    {
+        void* memory = mmap(nullptr, Constants::AltStackSize, PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (memory == MAP_FAILED)
+            HardExit();
+        alt.base = memory;
+    }
+
     stack_t stack{};
-    stack.ss_sp   = g_AltStackBuffer;
-    stack.ss_size = sizeof(g_AltStackBuffer);
+    stack.ss_sp   = alt.base;
+    stack.ss_size = Constants::AltStackSize;
 
     if (sigaltstack(&stack, nullptr) != 0)
         HardExit();

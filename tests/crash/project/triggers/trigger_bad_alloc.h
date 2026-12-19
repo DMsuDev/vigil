@@ -11,24 +11,45 @@
 
 #pragma once
 
-#include "vigil/detail/platform_detection.h"
-
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <new>
 
 namespace vigil::crash_triggers {
 
+// A volatile store makes the allocation observable: GCC 13 at -O2 drops an
+// ::operator new whose result is unused, so the failure never happens.
+inline void* volatile g_AllocationSink = nullptr;
+
+// An uncaught std::bad_alloc, reported through std::terminate.
 [[noreturn]] inline void TriggerBadAlloc()
 {
-#if defined(VIGIL_PLATFORM_WINDOWS)
-    volatile std::size_t size = std::numeric_limits<std::size_t>::max();
-    void* allocation = ::operator new(size);
-    (void)allocation;
-    VIGIL_UNREACHABLE();
-#else
     throw std::bad_alloc{};
-#endif
+}
+
+// A failed operator new that nothing catches. Requires HandleAllocationFailure.
+[[noreturn]] inline void TriggerOperatorNewFailure()
+{
+    volatile std::size_t size = std::numeric_limits<std::size_t>::max();
+    g_AllocationSink = ::operator new(size);
+    std::abort(); // not reached; abort keeps a fall-through loud instead of undefined
+}
+
+// A failed operator new, caught: without HandleAllocationFailure it must stay recoverable.
+inline void RecoverFromBadAlloc()
+{
+    try
+    {
+        volatile std::size_t size = std::numeric_limits<std::size_t>::max();
+        g_AllocationSink = ::operator new(size);
+        ::operator delete(g_AllocationSink);
+    }
+    catch (const std::bad_alloc&)
+    {
+        std::fputs("bad_alloc-recovered\n", stderr);
+    }
 }
 
 } // namespace vigil::crash_triggers

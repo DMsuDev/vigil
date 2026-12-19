@@ -6,6 +6,7 @@
 #include "vigil/assert.h"
 #include "vigil/logging/log_system.h"
 #include "trace/stack_trace.h"
+#include "logging/detail/async_drain.h"
 
 #include "vigil/detail/symbol_utils.h"
 
@@ -74,6 +75,9 @@ namespace vigil::detail {
 
         std::cerr << "\n" << stackDump << "\n";
     }
+
+    // Async loggers only queue the flush above; write the queue before abort().
+    DrainAsyncLogging();
 
     // Suppress the MSVC "abort() has been called" dialog in non-debugger runs.
     // The assertion details are already logged; the dialog adds no value.

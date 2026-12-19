@@ -5,13 +5,75 @@
 
 #include "vigil/logging/log_limiter.h"
 #include "vigil/logging/log_system.h"
+#include "logging/detail/log_limiters.h"
 
-#include <unordered_set>
-#include <unordered_map>
 #include <chrono>
+#include <iterator>
 #include <mutex>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace vigil {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+struct OnceState
+{
+    std::mutex                      Mutex;
+    std::unordered_set<std::string> Keys;
+};
+
+struct TtlEntry
+{
+    Clock::time_point Last;
+    double            TtlSeconds;
+};
+
+struct TtlState
+{
+    std::mutex                                Mutex;
+    std::unordered_map<std::string, TtlEntry> Entries;
+};
+
+// Past this many keys, an insert first drops the keys whose window has expired.
+constexpr std::size_t kTtlPurgeThreshold = 1024;
+
+// Intentionally leaked: Shutdown() may run from a static destructor after these
+// would have been destroyed.
+OnceState& Once()
+{
+    static auto* state = new OnceState;
+    return *state;
+}
+
+TtlState& Ttl()
+{
+    static auto* state = new TtlState;
+    return *state;
+}
+
+bool Expired(const TtlEntry& entry, Clock::time_point now)
+{
+    return std::chrono::duration<double>(now - entry.Last).count() >= entry.TtlSeconds;
+}
+
+} // namespace
+
+namespace detail {
+
+void ResetLogLimiters() noexcept
+{
+    {
+        std::scoped_lock lock(Once().Mutex);
+        Once().Keys.clear();
+    }
+    std::scoped_lock lock(Ttl().Mutex);
+    Ttl().Entries.clear();
+}
+
+} // namespace detail
 
 //==============================================================================
 // LogOncePolicy
@@ -19,11 +81,9 @@ namespace vigil {
 
 bool LogOncePolicy::ShouldLog(const std::string& key)
 {
-    static std::unordered_set<std::string> s_LoggedKeys;
-    static std::mutex s_Mutex;
-
-    std::scoped_lock lock(s_Mutex);
-    return s_LoggedKeys.insert(key).second;
+    auto& state = Once();
+    std::scoped_lock lock(state.Mutex);
+    return state.Keys.insert(key).second;
 }
 
 void LogOncePolicy::LogOnce(const std::string& key, LogLevel level, const std::string& msg)
@@ -31,8 +91,10 @@ void LogOncePolicy::LogOnce(const std::string& key, LogLevel level, const std::s
     if (!detail::EnsureInitialized())
         return;
 
-    if (ShouldLog(key))
-        LogSystem::Main().Log(level, "{}", msg);
+    if (!ShouldLog(key))
+        return;
+    if (const Shared<Logger> main = detail::AcquireMain())
+        main->Log(level, "{}", msg);
 }
 
 //==============================================================================
@@ -41,27 +103,28 @@ void LogOncePolicy::LogOnce(const std::string& key, LogLevel level, const std::s
 
 bool LogTTLPolicy::ShouldLog(const std::string& key, double ttlSeconds)
 {
-    using Clock = std::chrono::steady_clock;
+    auto& state = Ttl();
+    std::scoped_lock lock(state.Mutex);
+    const auto now = Clock::now();
 
-    static std::unordered_map<std::string, Clock::time_point> s_Timestamps;
-    static std::mutex s_Mutex;
-
-    std::scoped_lock lock(s_Mutex);
-    auto now = Clock::now();
-
-    auto it = s_Timestamps.find(key);
-    if (it == s_Timestamps.end()) {
-        s_Timestamps.emplace(key, now);
+    auto it = state.Entries.find(key);
+    if (it == state.Entries.end())
+    {
+        if (state.Entries.size() >= kTtlPurgeThreshold)
+        {
+            for (auto entry = state.Entries.begin(); entry != state.Entries.end();)
+                entry = Expired(entry->second, now) ? state.Entries.erase(entry) : std::next(entry);
+        }
+        state.Entries.emplace(key, TtlEntry{ now, ttlSeconds });
         return true;
     }
 
-    double elapsed = std::chrono::duration<double>(now - it->second).count();
-    if (elapsed >= ttlSeconds) {
-        it->second = now;
-        return true;
-    }
+    it->second.TtlSeconds = ttlSeconds;
+    if (!Expired(it->second, now))
+        return false;
 
-    return false;
+    it->second.Last = now;
+    return true;
 }
 
 void LogTTLPolicy::LogTTL(const std::string& key, double ttlSeconds, LogLevel level, const std::string& msg)
@@ -69,8 +132,10 @@ void LogTTLPolicy::LogTTL(const std::string& key, double ttlSeconds, LogLevel le
     if (!detail::EnsureInitialized())
         return;
 
-    if (ShouldLog(key, ttlSeconds))
-        LogSystem::Main().Log(level, "{}", msg);
+    if (!ShouldLog(key, ttlSeconds))
+        return;
+    if (const Shared<Logger> main = detail::AcquireMain())
+        main->Log(level, "{}", msg);
 }
 
 } // namespace vigil

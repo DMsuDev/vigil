@@ -39,6 +39,23 @@ struct CrashInfo
 using CrashCallback = std::function<void(const CrashInfo&)>;
 
 /**
+ * @brief Options for CrashHandler::InstallWith().
+ */
+struct CrashHandlerConfig
+{
+    /// Optional user callback executed before termination.
+    CrashCallback Callback;
+
+    /// Preferred directory for crash reports. The system temporary directory is
+    /// used when empty or not writable.
+    std::filesystem::path ReportDirectory;
+
+    /// Report a failed `operator new` as a crash instead of throwing `std::bad_alloc`.
+    /// Off by default, so code that catches `std::bad_alloc` keeps working.
+    bool HandleAllocationFailure = false;
+};
+
+/**
  * @brief Cross-platform crash handler.
  *
  * Intercepts fatal system signals and unhandled exceptions, writes a crash
@@ -72,6 +89,16 @@ public:
                         const std::filesystem::path& reportDirectory = {});
 
     /**
+     * @brief Arms all platform crash hooks with the given options.
+     *
+     * Same rules as Install(): call it once, from the main thread,
+     * before creating any secondary thread.
+     *
+     * @param config Callback, report directory and optional behaviors.
+     */
+    static void InstallWith(const CrashHandlerConfig& config);
+
+    /**
      * @brief Prepares the current thread to safely handle a stack overflow.
      *
      * Allocates emergency stack memory so fatal error handlers can execute if the thread
@@ -82,7 +109,7 @@ public:
      */
     static void InstallThreadAltStack() noexcept;
 
-    /// @brief Returns true if Install() has been called at least once.
+    /// @brief Returns true if Install() or InstallWith() has been called at least once.
     [[nodiscard]] static bool IsInstalled() noexcept;
 };
 

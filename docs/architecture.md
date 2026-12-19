@@ -70,7 +70,7 @@ flowchart TD
 
 - **Console:** colored stdout sink with the pattern `%^[%T] [%n] %v%$`.
 - **File:** by default, a `LazyFileSink` (or an immediate sink when `FileCreationMode::Immediate` is requested) wrapping either a rotating file sink (append mode, 10 MiB, 5 files) or a truncating basic file sink. In lazy mode, the real sink is created on the first message that reaches it. If creation throws, the failure is reported once to `stderr`, further messages to that sink are dropped, and other sinks keep working.
-- **Callback:** `CallbackSink` forwards `msg.payload` to `OnMessage` as an owned `LogMessageEvent`. It is created lazily when an `OnMessage` hook is registered and attached to every logger.
+- **Callback:** `CallbackSink` forwards `msg.payload` to `OnMessage` as an owned `LogMessageEvent`. `Init()` creates one instance, and every logger gets it in its sink list when the logger is built. spdlog does not lock that list, so it never changes after a logger is in use. Setting or clearing `OnMessage` only swaps the callback and switches the sink's level between `trace` and `off`, so loggers skip it while no hook is set.
 
 `Create(name)` reuses the shared console and file sinks. `Create(LoggerConfig)` builds a dedicated file sink only when `LoggerConfig::File` is explicitly set; otherwise, the logger shares the main file sink.
 
@@ -83,6 +83,7 @@ spdlog has exactly one thread pool, created lazily (`EnsureAsyncThreadPool`) the
 | Concern                                  | Mechanism                                                                                                                                       |
 | :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Registry                                 | `g_Mutex` (recursive). Every public `LogSystem` function locks it.                                                                              |
+| Main logger                              | Free functions and macros log through a `shared_ptr` copied under `g_MainMutex`, without `g_Mutex`. `Main()` reads it the same way.             |
 | Level updates                            | `g_LevelMutex` (non-recursive). Serializes reading the old level and setting the new one, including silent updates inside `OnMessage`.          |
 | Logging                                  | spdlog loggers are thread-safe; Vigil's sinks use `_mt` mutexes.                                                                                |
 | `OnLevelChange`, `OnFlush`, `OnShutdown` | Copied while the lock is held, invoked **after** it is released. Callbacks may re-enter `LogSystem`.                                            |
@@ -101,7 +102,7 @@ String views handed to callbacks (`LoggerName`) point at storage that dies with 
 
 Change both paths or neither, and build under both standards.
 
-`ReportAssertFailure` is defined out of line in `assert.cpp` to keep call sites small, break a header cycle with the logger, and let `[[noreturn]]` propagate. It captures and formats a trace, logs at `Critical` (or writes to `stderr` if logging is down), flushes, breaks into a debugger if attached, and calls `std::abort()`. On Windows it suppresses the CRT abort dialog.
+`ReportAssertFailure` is defined out of line in `assert.cpp` to keep call sites small, break a header cycle with the logger, and let `[[noreturn]]` propagate. It captures and formats a trace, logs at `Critical` (or writes to `stderr` if logging is down), flushes, waits for async loggers to write their queue, breaks into a debugger if attached, and calls `std::abort()`. spdlog's async flush only queues a request, so without that wait the assertion message could be lost. On Windows it suppresses the CRT abort dialog.
 
 `VIGIL_VERIFY` is defined independently of `VIGIL_ASSERT` so that `VIGIL_STRINGIFY` captures the expression without an extra layer of parentheses.
 
@@ -149,8 +150,9 @@ sequenceDiagram
     T->>W: Signal watchdog (semaphore or event)
     T->>T: Park indefinitely
     W->>D: Arm reporting deadline (skipped if debugger attached)
+    W->>W: Write raw report (reason and addresses)
     W->>W: Symbolize stack trace
-    W->>W: Write crash report file
+    W->>W: Rewrite crash report file with symbols
     W->>W: Log Critical and flush (or stderr)
     W->>U: Invoke callback (exceptions swallowed)
     W->>W: Final C stdio flush, debugger break, hard exit
@@ -160,9 +162,9 @@ sequenceDiagram
 ### Execution flow
 
 - **Faulting thread:** Claims the first crash, records the reason and raw stack addresses when available, signals the watchdog, and then parks.
-- **Watchdog thread:** Symbolizes the captured stack, writes the crash report file, attempts to log the crash, invokes the user callback, and terminates the process.
-- **Deadline:** A watchdog deadline triggers forced process termination if the reporting pipeline does not finish within the configured time. It is not armed while a debugger is attached, so the process can be inspected at the final debugger break.
-- **Forked children (POSIX):** `Install()` records the owning process ID. A crash in a different process (a `fork()` child, which has no watchdog thread) terminates immediately without a report, since nothing would ever wake the watchdog or enforce the deadline.
+- **Watchdog thread:** Writes a raw report (reason and addresses, no allocation), symbolizes the captured stack, rewrites the crash report file with it, attempts to log the crash, invokes the user callback, and terminates the process.
+- **Deadline:** A watchdog deadline triggers forced process termination if the reporting pipeline does not finish within the configured time. It is not armed while a debugger is attached, so the process can be inspected at the final debugger break. On Linux and macOS it is a thread that `Install()` starts and the crash wakes together with the watchdog. It does not use `SIGALRM`, so an application that blocks or handles that signal cannot disable it.
+- **Forked children (POSIX):** `Install()` records the owning process ID. A crash in a different process (a `fork()` child, which has no watchdog thread) gets no report, since nothing would ever wake the watchdog or enforce the deadline. A fatal signal is handed back to the handler saved by `Install()` and re-raised; other crash paths end the child with `_exit`.
 
 The crash report file is written before logging because the faulting thread may have crashed while holding a LogSystem or sink lock. This allows Vigil to preserve the report without depending on its logging infrastructure.
 
@@ -171,7 +173,7 @@ User callbacks run after the report and logging attempts because they are arbitr
 ### Platform handling
 
 - **POSIX:** Uses `sigaction` with alternate signal stacks for fatal signals. Each application thread must call `InstallThreadAltStack()` to install its alternate signal stack.
-- **Windows:** Uses an unhandled exception filter and additional handlers for runtime failures. `InstallThreadAltStack()` configures the stack guarantee for the calling thread, so each application thread that needs this protection must call it. Stack overflow skips frame capture.
+- **Windows:** Uses an unhandled exception filter and additional handlers for runtime failures. `InstallThreadAltStack()` configures the stack guarantee for the calling thread, so each application thread that needs this protection must call it. Stack overflow skips frame capture. `Install()` adds `SEM_FAILCRITICALERRORS` and `SEM_NOGPFAULTERRORBOX` to the existing error mode, and sends debug CRT asserts and errors to stderr so they never open a dialog.
 - **Emscripten:** There is no watchdog, deadline, or alternate stack. Only `std::terminate` is hooked, no frames are captured, and the report is produced synchronously on the faulting thread before `std::abort()`. Reports go to `/tmp` in the virtual file system as a fallback.
 - **Termination:** `std::terminate` is intercepted through `OnTerminate()` on all platforms to extract the active exception message when available. The message is formatted into a fixed `thread_local` buffer, so this path never allocates (it may run with the heap exhausted).
 
@@ -225,16 +227,18 @@ Private implementation files and headers live in `src/` and are not installed. T
 
 ## Deliberate design decisions
 
-Each of these looks wrong at first glance and has a reason. Please read it before "fixing" anything.
+Each of these looks wrong at first glance. Read the reason before changing it.
 
 ### Logging
 
-- **`g_Mutex` is recursive.** The crash handler can re-enter logging on the same thread while a previous logging call still holds the lock. A plain mutex would deadlock.
+- **`g_Mutex` is recursive.** `SetOnMessage()`, `SetHooks()`, `ClearHooks()` and `Shutdown()` destroy the previous callbacks while holding it, and an object captured by a callback may call `LogSystem` from its destructor. On Emscripten the crash report also runs on the crashing thread and calls `FlushAll()`. A plain mutex would deadlock in both cases.
 - **Reentrant callbacks must not trigger the same hook recursively.** `OnMessage` may call `Logger::SetLevel`, but that change is applied silently to avoid taking the registry lock or dispatching another callback under the sink lock.
 - Level updates, including silent updates from `OnMessage`, use a separate non-recursive level mutex to serialize the old-level read and update. The lock order is registry mutex followed by level mutex; code holding the level mutex must not acquire any other lock. Non-silent updates hold the registry lock during the update, preventing `Shutdown()` from tearing down the logger mid-update. `OnLevelChange` callbacks run unlocked, may execute concurrently, and are not guaranteed to run in change order.
 - **Uninitialized use never throws from free functions and macros.** They print one warning to `stderr` (in every build) and drop the message, and additionally assert in builds with `VIGIL_ENABLE_ASSERTS`. `Create`, `Main`, and `Get` do throw `std::logic_error` because they must return a reference.
 - **Macros do not capture source locations.** `VIGIL_LOG_*` expand to `if constexpr` plus a call to `vigil::Log`, so they are strictly a compile-time stripping mechanism; only assertions record a `SourceLocation`.
-- **Removing or replacing a logger also drops its name in spdlog.** `Remove()` and `SetMain()` call `spdlog::drop(name)` so the name can be reused.
+- **Free functions and macros hold their own reference to the main logger.** `SetMain()` and `Shutdown()` can replace it while other threads log, and each call finishes on the logger it started with. A `Logger&` from `Main()`, `Get()` or `Create()` has no such protection: `SetMain()`, `Remove()` and `Shutdown()` still invalidate it.
+- **Removing or replacing a logger also drops its name in spdlog.** `Remove()` and `SetMain()` call `spdlog::drop(name)` so the name can be reused. A failed `Init()` drops the main logger's name too, but only if that call registered it.
+- **`Shutdown()` calls `spdlog::shutdown()`.** It drains and destroys the async thread pool, which the crash and assert paths also rely on, and it drops every logger in spdlog's registry, including spdlog loggers the application created itself.
 - **File sinks are lazy by default and thread-safe.** A missing file never aborts logging, and unused loggers never leave empty `.log` files unless `FileCreationMode::Immediate` is explicitly requested.
 - **`LevelChangeEvent` and `FlushEvent` hold `string_view`s.** Names are copied into locals while the lock is held so the view stays valid when the callback runs afterwards.
 
@@ -242,7 +246,7 @@ Each of these looks wrong at first glance and has a reason. Please read it befor
 
 - **The crash handlers defer report generation to the watchdog thread.** However, POSIX raw frame capture currently uses `backtrace()`, which is not formally async-signal-safe. Priming it during installation does not change that guarantee. Symbolization and formatting happen later on the watchdog thread.
 - **`CrashState` (`State()`) is leaked on purpose** so a crash during static destruction still finds it alive, while function-local initialization keeps startup allocation failures on an ordinary call stack.
-- **The report order is deliberate**: write the report file, attempt logging, then invoke the user callback. The deadline triggers forced process termination if the reporting pipeline does not finish.
+- **The report order is deliberate**: write the raw report before anything allocates, symbolize and rewrite it, attempt logging, then invoke the user callback. The deadline triggers forced process termination if the reporting pipeline does not finish.
 - **Only the first crash is reported.** Later crashing threads park, and the deadline covers a crash inside the watchdog itself.
 - **The deadline is skipped under a debugger**, since it exists to catch hangs and would otherwise kill the process a few seconds after the crash.
 - **Return addresses are resolved at `pc - 1`** on POSIX so a frame after a `noreturn` call maps to the call site rather than the next function or line.

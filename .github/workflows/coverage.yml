@@ -10,6 +10,8 @@ on:
       - "cmake/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
+      - "scripts/coverage.ps1"
+      - "scripts/build-test-common.ps1"
       - ".github/workflows/coverage.yml"
 
   pull_request:
@@ -21,6 +23,8 @@ on:
       - "cmake/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
+      - "scripts/coverage.ps1"
+      - "scripts/build-test-common.ps1"
       - ".github/workflows/coverage.yml"
 
   workflow_dispatch:
@@ -80,5 +84,48 @@ jobs:
         with:
           disable_search: true
           files: build/linux-coverage/coverage.info
+          flags: linux
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
+
+  coverage-windows:
+    name: Coverage (Windows Clang)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The MSVC STL on the runner rejects the preinstalled Clang (STL1000 wants 22+).
+      - name: Install LLVM 22
+        shell: pwsh
+        run: choco upgrade llvm --version=22.1.8 -y --no-progress
+
+      # The windows-ninja presets need the Visual Studio developer environment.
+      - name: Build & Run Coverage
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          (Get-Command clang++).Source
+          clang++ --version
+          ./scripts/coverage.ps1 -NoOpen
+
+      - name: Check coverage report
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path build/windows-ninja-coverage/coverage.info -Pattern '^DA:\d+,[1-9]' -Quiet)) {
+              Write-Output "::error::Coverage report contains no executed lines."
+              exit 1
+          }
+
+      - name: Upload to Codecov
+        if: github.event.pull_request.head.repo.fork != true
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          disable_search: true
+          files: build/windows-ninja-coverage/coverage.info
+          flags: windows
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true

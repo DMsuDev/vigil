@@ -33,13 +33,14 @@ set(VIGIL_CRASH_TRIGGERS
   terminate
   pure_virtual
   bad_alloc
+  bad_alloc_handler
 )
 
 if(WIN32)
   list(APPEND VIGIL_CRASH_TRIGGERS invalid_param)
 else()
   # TODO: Fix stack overflow handling on Windows platforms.
-  list(APPEND VIGIL_CRASH_TRIGGERS stack_overflow)
+  list(APPEND VIGIL_CRASH_TRIGGERS stack_overflow thread_stack_overflow)
 endif()
 
 # ------------------------------------------------------------------------------
@@ -86,7 +87,13 @@ set(vigil_crash_expect_sigill         "Illegal instruction")
 set(vigil_crash_expect_terminate      "std::terminate")
 set(vigil_crash_expect_pure_virtual   "SIGABRT|std::terminate|Pure virtual")
 set(vigil_crash_expect_bad_alloc      "bad_alloc|bad allocation")
+set(vigil_crash_expect_bad_alloc_handler "operator new failure")
 set(vigil_crash_expect_stack_overflow "Segmentation fault|Stack overflow")
+set(vigil_crash_expect_thread_stack_overflow "Segmentation fault|Stack overflow")
+if(APPLE)
+  # macOS raises SIGBUS, not SIGSEGV, when a secondary thread hits its stack guard page.
+  string(APPEND vigil_crash_expect_thread_stack_overflow "|Bus error")
+endif()
 set(vigil_crash_expect_invalid_param  "invalid parameter")
 
 foreach(trigger IN LISTS VIGIL_CRASH_TRIGGERS)
@@ -100,6 +107,61 @@ foreach(trigger IN LISTS VIGIL_CRASH_TRIGGERS)
     TIMEOUT 10
     LABELS "vigil;crash")
 endforeach()
+
+# The crash callback queues messages on an async logger just before the process
+# ends; the marker reaches the console only if the queue is drained before exit.
+add_test(NAME "vigil_crash::async_log"
+  COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" async_log)
+
+set_tests_properties("vigil_crash::async_log" PROPERTIES
+  FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+  PASS_REGULAR_EXPRESSION "async-drain-marker"
+  TIMEOUT 10
+  LABELS "vigil;crash")
+
+if(NOT WIN32)
+  # The callback hangs and the application blocks SIGALRM: only a deadline that
+  # does not rely on SIGALRM ends the process before the CTest timeout.
+  add_test(NAME "vigil_crash::deadline_sigalrm_blocked"
+    COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" deadline_sigalrm_blocked)
+
+  set_tests_properties("vigil_crash::deadline_sigalrm_blocked" PROPERTIES
+    FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+    PASS_REGULAR_EXPRESSION "report=.*crash_[0-9_]+\\.txt"
+    TIMEOUT 10
+    LABELS "vigil;crash")
+
+  # SA_SIGINFO gives the faulting address; the sigsegv trigger dereferences null.
+  add_test(NAME "vigil_crash::sigsegv_fault_address"
+    COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" sigsegv)
+
+  set_tests_properties("vigil_crash::sigsegv_fault_address" PROPERTIES
+    FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+    PASS_REGULAR_EXPRESSION "Fault address: 0x0000000000000000"
+    TIMEOUT 10
+    LABELS "vigil;crash")
+
+  # A forked child has no watchdog: its crash goes to the handler that was active
+  # before Install(), here the default action, so it dies from the signal.
+  add_test(NAME "vigil_crash::fork_child_sigsegv"
+    COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" fork_child_sigsegv)
+
+  set_tests_properties("vigil_crash::fork_child_sigsegv" PROPERTIES
+    FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+    PASS_REGULAR_EXPRESSION "child killed by SIGSEGV"
+    TIMEOUT 10
+    LABELS "vigil;crash")
+endif()
+
+# Without HandleAllocationFailure, Install() must leave std::bad_alloc catchable.
+add_test(NAME "vigil_crash::bad_alloc_recover"
+  COMMAND "${vigil_crash_binary_dir}/bin/vigil_crash_test" bad_alloc_recover)
+
+set_tests_properties("vigil_crash::bad_alloc_recover" PROPERTIES
+  FIXTURES_REQUIRED "vigil_crash_tests_fixture"
+  PASS_REGULAR_EXPRESSION "bad_alloc-recovered"
+  TIMEOUT 10
+  LABELS "vigil;crash")
 
 # ------------------------------------------------------------------------------
 # Optional cleanup

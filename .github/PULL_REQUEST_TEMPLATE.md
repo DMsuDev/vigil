@@ -12,7 +12,7 @@ If it's not something big and you still want to contact us about it, feel free t
 <!-- Explain what you did to correct the problem -->
 
 ### Screenshots
-<!-- If your change is visual, take a screenshot showing it. Ideally, make before/after sceenshots -->
+<!-- If your change is visual, take a screenshot showing it. Ideally, make before/after screenshots -->
 
 ### Additional things
 <!-- Anything else you would like to say -->
