@@ -1,19 +1,29 @@
 <div align="center">
-  <img width="340" src="docs/images/vigil-logo.svg" alt="VIGIL Logo">
+  <img width="360" src="docs/images/vigil-logo.svg" alt="Vigil logo">
 
-  <p>
-    <strong>Logging and Diagnostics for C++</strong><br>
-    Structured Logging • Assertions • Crash Handling
-  </p>
+  <p><strong>Keep watch over your C++.</strong></p>
 
-![Version](https://img.shields.io/github/v/release/DMsuDev/vigil?style=flat&label=Version&color=blue)
-[![Codecov](https://codecov.io/gh/DMsuDev/vigil/graph/badge.svg?token=D5WLM6Z81R)](https://codecov.io/gh/DMsuDev/vigil)
-[![Linux Build](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml)
-[![Windows Build](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml)
-[![macOS Build](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml)
-[![Build (Emscripten)](https://github.com/DMsuDev/vigil/actions/workflows/emscripten-build.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/emscripten-build.yml)
-[![Integration Build](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml/badge.svg)](https://github.com/DMsuDev/vigil/actions/workflows/integration.yml)
+<p>
+  <a href="https://github.com/DMsuDev/vigil/actions/workflows/linux-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/DMsuDev/vigil/linux-build.yml?branch=main&style=flat&label=Linux&logo=linux&logoColor=white&labelColor=1e293b" alt="Linux build"></a>
+  <a href="https://github.com/DMsuDev/vigil/actions/workflows/windows-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/DMsuDev/vigil/windows-build.yml?branch=main&style=flat&label=Windows&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTIgMmg5LjV2OS41SDJ6TTEyLjUgMkgyMnY5LjVoLTkuNXpNMiAxMi41aDkuNVYyMkgyek0xMi41IDEyLjVIMjJWMjJoLTkuNXoiLz48L3N2Zz4=&logoColor=white&labelColor=1e293b" alt="Windows build"></a>
+  <a href="https://github.com/DMsuDev/vigil/actions/workflows/macos-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/DMsuDev/vigil/macos-build.yml?branch=main&style=flat&label=macOS&logo=apple&logoColor=white&labelColor=1e293b" alt="macOS build"></a>
+  <a href="https://github.com/DMsuDev/vigil/actions/workflows/emscripten-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/DMsuDev/vigil/emscripten-build.yml?branch=main&style=flat&label=Emscripten&logo=webassembly&logoColor=white&labelColor=1e293b" alt="Emscripten build"></a>
+  <a href="https://github.com/DMsuDev/vigil/actions/workflows/integration.yml"><img src="https://img.shields.io/github/actions/workflow/status/DMsuDev/vigil/integration.yml?branch=main&style=flat&label=Integration&logo=cmake&logoColor=white&labelColor=1e293b" alt="Integration build"></a>
+</p>
 
+<p>
+  <a href="https://github.com/DMsuDev/vigil/releases"><img src="https://img.shields.io/github/v/release/DMsuDev/vigil?style=flat&label=release&color=0ea5e9&labelColor=1e293b" alt="Latest release"></a>
+  <a href="https://codecov.io/gh/DMsuDev/vigil"><img src="https://img.shields.io/codecov/c/github/DMsuDev/vigil?token=D5WLM6Z81R&style=flat&label=coverage&labelColor=1e293b" alt="Coverage"></a>
+  <img src="https://img.shields.io/badge/C%2B%2B-17-0ea5e9?style=flat&labelColor=1e293b" alt="C++17">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0ea5e9?style=flat&labelColor=1e293b" alt="MIT license"></a>
+</p>
+
+<p>
+  <a href="#quick-start"><strong>Quick start</strong></a> &nbsp;|&nbsp;
+  <a href="#features"><strong>Features</strong></a> &nbsp;|&nbsp;
+  <a href="docs/guide/README.md"><strong>User guide</strong></a> &nbsp;|&nbsp;
+  <a href="#examples"><strong>Examples</strong></a>
+</p>
 </div>
 
 ## Overview
