@@ -1,6 +1,6 @@
 # Lifecycle Hooks
 
-Hooks let you observe logging events without altering how Vigil writes to its sinks. They are especially useful for mirroring logs into an in-app developer console, forwarding telemetry, or asserting log output in automated tests.
+Hooks let you observe logging events without altering how Vigil writes to its sinks. They are useful for mirroring logs into an in-app developer console, forwarding telemetry, or asserting log output in automated tests.
 
 ```cpp
 #include <vigil/vigil.h>

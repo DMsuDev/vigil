@@ -2,7 +2,7 @@
 
 Every logger dispatches log messages to two independent sinks: a **console sink** and a **file sink**.
 
-Before writing a message, each sink checks it against its own minimum log level. A message must pass both the logger's global level and the target sink's level to be emitted, allowing you to keep console output concise while preserving detailed diagnostics in log files.
+Before writing a message, each sink checks it against its own minimum log level. A message must pass both the logger's global level and the target sink's level to be emitted, so the console can stay concise while log files keep the details.
 
 ## Console Output
 
@@ -85,7 +85,7 @@ int main()
 
 To avoid stalling your application during heavy logging bursts, Vigil uses a bounded ring buffer. `AsyncQueueSize` sets this capacity when the worker pool is first initialized (later values are ignored). If messages arrive faster than the background thread can drain them, **the oldest queued messages are overwritten**. Size the queue to handle your expected peak burst.
 
-When the main logger runs asynchronously, Vigil flushes it automatically once per second. Calling `LogSystem::Shutdown()` drains the remaining queue completely before tearing down, ensuring no queued messages are lost on a clean exit. A crash reported by `CrashHandler` and a failed `VIGIL_ASSERT` also write the queue before the process ends.
+When the main logger runs asynchronously, Vigil flushes it automatically once per second. Calling `LogSystem::Shutdown()` drains the remaining queue before tearing down, so a clean exit loses no queued messages. A crash reported by `CrashHandler` and a failed `VIGIL_ASSERT` also write the queue before the process ends.
 
 > [!WARNING]
 > Never call `LogSystem::Shutdown()` while background threads are still logging or while holding `Logger&` references. Stop all worker threads before shutting down. For asynchronous loggers, `OnMessage` hooks also execute on the background worker thread (see [Lifecycle Hooks](hooks.md)).

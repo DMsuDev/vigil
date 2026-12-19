@@ -33,7 +33,7 @@ This prints to the console and writes `logs/MyApp.log`.
 
 ## 2. Write Messages
 
-The main logger can be used through **free functions** or **macros**; both produce the same output. For any other logger, get a `Logger` handle (or use `VIGIL_LOG_NAMED`):
+The main logger can be used through free functions or macros, and both produce the same output. For any other logger, get a `Logger` handle (or use `VIGIL_LOG_NAMED`):
 
 ```cpp
 vigil::Info("Connected to {}:{}", "127.0.0.1", 5432);       // main logger, free function

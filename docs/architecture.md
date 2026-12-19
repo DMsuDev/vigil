@@ -227,7 +227,7 @@ Private implementation files and headers live in `src/` and are not installed. T
 
 ## Deliberate design decisions
 
-Each of these looks wrong at first glance and has a reason. Please read it before "fixing" anything.
+Each of these looks wrong at first glance. Read the reason before changing it.
 
 ### Logging
 

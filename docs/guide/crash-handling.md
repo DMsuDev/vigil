@@ -1,6 +1,6 @@
 # Crash Handling
 
-When your program crashes, you usually want to know _why_. `CrashHandler` catches fatal signals and unhandled exceptions, grabs a symbolized stack trace, saves a crash report to disk, and only then lets the process die. It works together with `LogSystem` or completely on its own.
+`CrashHandler` catches fatal signals and unhandled exceptions, grabs a symbolized stack trace and saves a crash report to disk before the process dies. It works with `LogSystem` or on its own.
 
 ## Quick Start
 
@@ -37,7 +37,7 @@ int main()
 
 ## API Reference
 
-`CrashHandler` is a static class: you never create an instance, you just call its functions.
+`CrashHandler` is a static class, so you call its functions without creating an instance.
 
 | Function                             | What it does                                                                                                                                                         |
 | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
