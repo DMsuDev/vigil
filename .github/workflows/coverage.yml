@@ -96,6 +96,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The MSVC STL on the runner rejects the preinstalled Clang (STL1000 wants 22+).
+      - name: Install LLVM 22
+        shell: pwsh
+        run: choco upgrade llvm --version=22.1.8 -y --no-progress
+
       # The windows-ninja presets need the Visual Studio developer environment.
       - name: Build & Run Coverage
         shell: pwsh
@@ -103,6 +108,8 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
           Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          (Get-Command clang++).Source
+          clang++ --version
           ./scripts/coverage.ps1 -NoOpen
 
       - name: Check coverage report
