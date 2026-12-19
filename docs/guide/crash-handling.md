@@ -39,12 +39,12 @@ int main()
 
 `CrashHandler` is a static class: you never create an instance, you just call its functions.
 
-| Function                             | What it does                                                                                                                                                          |
-| :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Install(callback, reportDirectory)` | Arms all crash hooks and prepares the main thread. **Call it once, from the main thread, before creating worker threads.** Calling it again does nothing.             |
-| `Install(config)`                    | Same, with a `CrashHandlerConfig` that can also turn on optional behaviors such as `HandleAllocationFailure`.                                                         |
-| `InstallThreadAltStack()`            | Lets the **calling** thread report a stack overflow (64 KiB, freed when it exits). Call it first in every worker thread. No-op before `Install()` or on Emscripten.   |
-| `IsInstalled()`                      | Returns `true` if `Install()` has already been called.                                                                                                                |
+| Function                             | What it does                                                                                                                                                         |
+| :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Install(callback, reportDirectory)` | Arms all crash hooks and prepares the main thread. **Call it once, from the main thread, before creating worker threads.** Calling it again does nothing.            |
+| `InstallWith(config)`                | Same, with a `CrashHandlerConfig` that can also turn on optional behaviors such as `HandleAllocationFailure`.                                                        |
+| `InstallThreadAltStack()`            | Lets the **calling** thread report a stack overflow (64 KiB, freed when it exits). Call it first in every worker thread. No-op before installation or on Emscripten. |
+| `IsInstalled()`                      | Returns `true` if `Install()` or `InstallWith()` has already been called.                                                                                            |
 
 ### `Install()` Parameters
 
@@ -58,19 +58,17 @@ static void Install(CrashCallback callback = nullptr,
 
 ### `CrashHandlerConfig`
 
-The second overload takes the same two settings in a struct, plus switches for optional behaviors:
+`InstallWith()` takes the same two settings in a struct, plus switches for optional behaviors:
 
 ```cpp
 vigil::CrashHandlerConfig config;
 config.Callback                = [](const vigil::CrashInfo& info) { /* ... */ };
 config.ReportDirectory         = "crash_reports";
 config.HandleAllocationFailure = true;
-vigil::CrashHandler::Install(config);
+vigil::CrashHandler::InstallWith(config);
 ```
 
 - **`HandleAllocationFailure`** (`bool`, default `false`): treat a failed `operator new` as a crash and report it on the spot, instead of throwing `std::bad_alloc`. Leave it off if your code catches `std::bad_alloc` to recover. With it off, a `std::bad_alloc` that nobody catches is still reported, through `std::terminate`.
-
-`Install({})` does not compile, because `{}` fits both overloads. Write `Install()` instead.
 
 > [!CAUTION]
 > Keep your `callback` short and simple. It runs inside a process that is already corrupted, so don't assume the heap, mutexes, or allocators still work.
@@ -106,11 +104,11 @@ Without it, a stack overflow on that thread can't run the handler, and the proce
 
 ## Platform Support
 
-| Platform             | What gets caught                                                                                                                                                                                               | Good to know                                                                                                                                                                                                                                                                                                                                    |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Linux & macOS**    | `SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGBUS`, and `std::terminate` (uncaught exceptions, `noexcept` violations, pure virtual calls, `std::bad_alloc`).                                                   | A crash in a `fork()`ed child that hasn't called `exec` gets no report (the child has no watchdog thread). The signal goes back to the handler that was active before `Install()`, which by default ends the child with that signal.                                                                                                            |
-| **Windows**          | Unhandled SEH exceptions (access violation, divide by zero, stack/arithmetic overflow, illegal instruction), `std::terminate`, `abort()`, pure virtual calls, CRT invalid parameters.                          | Stack overflows have no stack trace.                                                                                                                                                                                                                                                                                                            |
-| **Emscripten (Web)** | `std::terminate` only.                                                                                                                                                                                         | • No OS signals; WebAssembly traps are handled by the browser/Node, not by Vigil.<br>• `stackTrace` is always `nullptr` (`VIGIL_ENABLE_STACK_TRACE` is forced `OFF`).<br>• Reports are written to MEMFS (`/tmp` fallback) with PID `0` and are lost on page unload, so use the callback or logs to get them out.<br>• Ends with `std::abort()`. |
+| Platform             | What gets caught                                                                                                                                                                      | Good to know                                                                                                                                                                                                                                                                                                                                    |
+| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Linux & macOS**    | `SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGBUS`, and `std::terminate` (uncaught exceptions, `noexcept` violations, pure virtual calls, `std::bad_alloc`).                          | A crash in a `fork()`ed child that hasn't called `exec` gets no report (the child has no watchdog thread). The signal goes back to the handler that was active before `Install()`, which by default ends the child with that signal.                                                                                                            |
+| **Windows**          | Unhandled SEH exceptions (access violation, divide by zero, stack/arithmetic overflow, illegal instruction), `std::terminate`, `abort()`, pure virtual calls, CRT invalid parameters. | Stack overflows have no stack trace.                                                                                                                                                                                                                                                                                                            |
+| **Emscripten (Web)** | `std::terminate` only.                                                                                                                                                                | • No OS signals; WebAssembly traps are handled by the browser/Node, not by Vigil.<br>• `stackTrace` is always `nullptr` (`VIGIL_ENABLE_STACK_TRACE` is forced `OFF`).<br>• Reports are written to MEMFS (`/tmp` fallback) with PID `0` and are lost on page unload, so use the callback or logs to get them out.<br>• Ends with `std::abort()`. |
 
 > [!NOTE]
 > `Install()` replaces any fatal signal handler, SEH filter or `std::terminate` handler installed before it, so another crash reporter set up earlier stops receiving crashes in the main process.

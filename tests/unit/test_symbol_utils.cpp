@@ -16,8 +16,10 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 
 using namespace vigil::detail;
 
@@ -69,6 +71,10 @@ TEST(PlatformUtilsTest, ConsoleAndDebuggerQueriesDoNotCrash)
     EXPECT_NO_THROW((void)vigil::EnableUTF8Console());
     EXPECT_NO_THROW((void)IsDebuggerAttached());
 }
+
+// A second Install overload would make Install({}) ambiguous; decltype rejects an overload set.
+static_assert(std::is_same_v<decltype(&vigil::CrashHandler::Install),
+                             void (*)(vigil::CrashCallback, const std::filesystem::path&)>);
 
 TEST(CrashHandlerTest, PreInstallQueriesAreSafeNoOps)
 {

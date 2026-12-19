@@ -952,10 +952,10 @@ void CrashHandler::Install(CrashCallback callback, const fs::path& reportDirecto
     CrashHandlerConfig config;
     config.Callback        = std::move(callback);
     config.ReportDirectory = reportDirectory;
-    Install(config);
+    InstallWith(config);
 }
 
-void CrashHandler::Install(const CrashHandlerConfig& config)
+void CrashHandler::InstallWith(const CrashHandlerConfig& config)
 {
     auto& state = State();
     if (state.installed.exchange(true, std::memory_order_acq_rel))

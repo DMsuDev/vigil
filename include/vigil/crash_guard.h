@@ -39,7 +39,7 @@ struct CrashInfo
 using CrashCallback = std::function<void(const CrashInfo&)>;
 
 /**
- * @brief Options for CrashHandler::Install(const CrashHandlerConfig&).
+ * @brief Options for CrashHandler::InstallWith().
  */
 struct CrashHandlerConfig
 {
@@ -91,16 +91,12 @@ public:
     /**
      * @brief Arms all platform crash hooks with the given options.
      *
-     * Same rules as the overload above: call it once, from the main thread,
+     * Same rules as Install(): call it once, from the main thread,
      * before creating any secondary thread.
      *
      * @param config Callback, report directory and optional behaviors.
-     *
-     * @note `Install({})` is ambiguous between the two overloads. Call `Install()` instead.
      */
-    // TODO: `Install({})` stopped compiling when this overload was added. Rename it
-    // (for example to InstallWith) if that source break matters to users.
-    static void Install(const CrashHandlerConfig& config);
+    static void InstallWith(const CrashHandlerConfig& config);
 
     /**
      * @brief Prepares the current thread to safely handle a stack overflow.
@@ -113,7 +109,7 @@ public:
      */
     static void InstallThreadAltStack() noexcept;
 
-    /// @brief Returns true if Install() has been called at least once.
+    /// @brief Returns true if Install() or InstallWith() has been called at least once.
     [[nodiscard]] static bool IsInstalled() noexcept;
 };
 

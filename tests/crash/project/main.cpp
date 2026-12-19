@@ -118,7 +118,7 @@ int main(int argc, char* argv[])
             std::this_thread::sleep_for(std::chrono::seconds(1));
     };
     crashConfig.HandleAllocationFailure = std::strcmp(argv[1], "bad_alloc_handler") == 0;
-    vigil::CrashHandler::Install(crashConfig);
+    vigil::CrashHandler::InstallWith(crashConfig);
 
     const char* trigger = argv[1];
 
