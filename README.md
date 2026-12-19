@@ -38,12 +38,14 @@ Vigil supports **C++17 and later** on **Linux**, **Windows**, **macOS** and **We
 
 ## Features
 
-- **Structured logging:** A flexible logging system with named loggers, configurable output levels, console and rotating file output, and support for asynchronous logging. [Learn more](docs/guide/quickstart.md)
-- **Lifecycle hooks:** Keep track of logging events and integrate them with in-app consoles, monitoring tools, or automated tests. [Learn more](docs/guide/hooks.md)
-- **Rate limiting:** Keep repetitive messages under control with one-time and time-based logging policies. [Learn more](docs/guide/writing-messages.md#rate-limited-messages)
-- **Assertions:** Catch unexpected conditions early with clear failure messages, source information, and stack traces. [Learn more](docs/guide/assertions.md)
-- **Scoped instrumentation:** Track when code sections begin and end, including how long they take to execute. [Learn more](docs/guide/scoped-logging.md)
-- **Crash handling:** Capture fatal signals and unhandled exceptions, collect stack traces, and generate crash reports to help investigate failures. [Learn more](docs/guide/crash-handling.md)
+<div align="center">
+<a href="docs/guide/crash-handling.md"><img width="400" src="docs/images/vigil-feature-crash.svg" alt="Crash handling: Catch fatal signals and unhandled exceptions, collect a stack trace and write a crash report to disk, with or without the logging system."></a>
+<a href="docs/guide/quickstart.md"><img width="400" src="docs/images/vigil-feature-logging.svg" alt="Structured logging: Named loggers, configurable levels, console and rotating file output, and asynchronous logging."></a>
+<a href="docs/guide/assertions.md"><img width="400" src="docs/images/vigil-feature-assertions.svg" alt="Assertions: Catch unexpected conditions early, with a failure message, source location and stack trace."></a>
+<a href="docs/guide/scoped-logging.md"><img width="400" src="docs/images/vigil-feature-scoped.svg" alt="Scoped instrumentation: See when a section of code begins and ends, and how long it takes."></a>
+<a href="docs/guide/hooks.md"><img width="400" src="docs/images/vigil-feature-hooks.svg" alt="Lifecycle hooks: Forward logging events to in-app consoles, monitoring tools or automated tests."></a>
+<a href="docs/guide/writing-messages.md#rate-limited-messages"><img width="400" src="docs/images/vigil-feature-rate-limiting.svg" alt="Rate limiting: Log a repeated message once, or at most once per time interval."></a>
+</div>
 
 ## Quick start
 

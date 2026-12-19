@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 244" width="420" height="244" role="img" aria-label="Scoped instrumentation">
+  <rect x="4" y="4" width="412" height="236" rx="11" fill="#121417"/>
+  <path d="M4 38V15Q4 4 15 4H405Q416 4 416 15V38Z" fill="#1a1d23"/>
+  <path d="M4 38H416" stroke="#262930"/>
+  <circle cx="24" cy="21" r="5" fill="#ff5f56"/><circle cx="41" cy="21" r="5" fill="#ffbd2e"/><circle cx="58" cy="21" r="5" fill="#27c93f"/>
+  <circle cx="210" cy="75" r="23" fill="#c084fc" fill-opacity=".12" stroke="#c084fc" stroke-opacity=".4"/>
+  <path transform="translate(196.8 61.8) scale(1.1)" d="M12 6a8 8 0 1 0 .01 0ZM12 10v4l3 2M9 2.500h6" fill="none" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace" text-anchor="middle">
+    <text x="210" y="124" font-size="17" font-weight="700" fill="#f0f6fc">Scoped instrumentation</text>
+    <g font-size="13" fill="#9aa4b2">
+    <text x="210" y="158">See when a section of code begins and ends,</text>
+    <text x="210" y="178">and how long it takes.</text>
+    </g>
+    <text x="210" y="220" font-size="13" font-weight="700" fill="#c084fc">Learn more</text>
+  </g>
+  <rect x="4" y="4" width="412" height="236" rx="11" fill="none" stroke="#262930" stroke-width="1.5"/>
+</svg>
