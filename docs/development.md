@@ -17,6 +17,7 @@ Everything required to work on Vigil day to day: building, testing, static analy
   - [Code Style](#code-style)
   - [Pre-Commit Hooks](#pre-commit-hooks)
   - [Commits and Changelog](#commits-and-changelog)
+  - [Wiki](#wiki)
   - [Versioning and Releases](#versioning-and-releases)
 
 ## Prerequisites
@@ -195,6 +196,10 @@ Vigil uses [Conventional Commits](https://conventionalcommits.org), and `CHANGEL
 | `chore`    | Tooling and maintenance                    | Maintenance           |
 
 Indicate breaking changes with `!` (`feat(api)!: ...`) or a `BREAKING CHANGE:` footer. Use `docs(api)` for documentation updates relevant to end users; general `docs:` commits are omitted from release notes.
+
+## Wiki
+
+The `publish-wiki` workflow copies `docs/getting-started.md` and `docs/guide/` to the GitHub wiki on every push to `main` that changes them. Edit the files under `docs/`, because changes made in the wiki are overwritten. If you rename or delete a page, remove the old one from the wiki by hand.
 
 ## Versioning and Releases
 
