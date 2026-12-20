@@ -4,6 +4,123 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-19
+
+### 🚀 Features
+
+- Record the fault address of POSIX signals ([057217e](https://github.com/DMsuDev/vigil/commit/057217ea9d0dfe78e88cdf17302b27c49095a4cc))
+
+  Fatal signals are now installed with SA_SIGINFO, and when the kernel reports a faulting address it is added to the crash report and the log. CrashInfo::reason is unchanged.
+
+### 🐛 Bug Fixes
+
+- Fix sink data races and lost async logs on crash ([af925eb](https://github.com/DMsuDev/vigil/commit/af925ebd34ac25d50f71b37eed084de864e4e74e))
+
+  Changing the OnMessage hook while other threads logged mutated spdlog's unlocked sink list (TSan data races, use-after-free). The callback sink is now attached once when each logger is built and only its callback and level change.
+
+  The shared file sink in Immediate mode now uses the thread-safe _mt variants, since concurrent writes corrupted the file.
+
+  Crash reports and failed assertions now drain the async queue before exiting, so queued messages are no longer lost. The drain is skipped on the async worker itself.
+
+  Adds ConcurrencyTest, an async drain test and the vigil_crash::async_log crash test; sanitizers CI now builds in Debug.
+
+- Keep the main logger alive while SetMain or Shutdown replace it ([9d2d5f7](https://github.com/DMsuDev/vigil/commit/9d2d5f77c2ad9cd143bff2354946d5e527588229))
+
+  Free functions and macros logged through the reference returned by Main(), which SetMain() or Shutdown() on another thread could destroy mid-call (ASan heap-use-after-free). They now log through a shared_ptr snapshot from the new detail::AcquireMain(), and Main() no longer locks the registry.
+
+- Write a raw crash report before symbolizing ([6516764](https://github.com/DMsuDev/vigil/commit/65167642ba228688d2c0ee45a78cf70dd8b9d2ec))
+
+  Symbolization allocates and can hang on a corrupted heap, leaving no report when the deadline kills the process. The watchdog now writes the reason and raw frame addresses first without allocating, then rewrites the same file with the symbolized trace.
+
+- Leave std::bad_alloc catchable unless HandleAllocationFailure is set ([34e173b](https://github.com/DMsuDev/vigil/commit/34e173ba46d59212a5a5a1f7874da94a1795f5d8))
+
+  On Windows, Install() set a new handler that turned every failed operator new into a crash, even when the application catches std::bad_alloc. The new CrashHandlerConfig overload makes it opt-in (HandleAllocationFailure, off by default) on every platform. Uncaught C++ exceptions on Windows now reach std::terminate through the CRT filter, so reports include their what().
+
+- Allow logging from OnMessage with synchronous loggers ([00869ca](https://github.com/DMsuDev/vigil/commit/00869cac73a9bca0415c658a0f920312738cd327))
+
+  Logging inside OnMessage re-entered the callback sink and deadlocked on its mutex (on Windows spdlog printed a resource deadlock error instead). The sink lock is now recursive and nested messages skip the callback.
+
+- Reset log limiters on Shutdown and bound the TTL map ([db5c8fa](https://github.com/DMsuDev/vigil/commit/db5c8fa9fdbdc37a69d7b0beebb5f715c42a6fc7))
+
+  LogOncePolicy and LogTTLPolicy kept their keys across Shutdown() and Init(), and the TTL map grew without limit. Shutdown() now clears both, and past 1024 keys the TTL policy drops expired entries.
+
+- Enforce the report deadline without SIGALRM on POSIX ([e60a3cf](https://github.com/DMsuDev/vigil/commit/e60a3cfcd592e34d3adac64cb7b79239c22275c0))
+
+  The deadline relied on alarm(), so an application that blocked or handled SIGALRM could leave a hung report running forever. A deadline thread started by Install() now wakes with the watchdog and ends the process after 3 seconds.
+
+- Hand fatal signals in forked children to the previous handler ([a7e56cc](https://github.com/DMsuDev/vigil/commit/a7e56cc76454bbb0037d80abb5a9429e309edbfe))
+
+  A forked child has no watchdog, so a crash there ended with _exit(1) and the signal was lost. The handler now restores the action saved by Install() and re-raises the signal.
+
+- Keep the Windows error mode and print CRT reports to stderr ([fc73557](https://github.com/DMsuDev/vigil/commit/fc73557d69c0dd1a94e2df6631c263f35e9d1d9d))
+
+  Install() overwrote the application's error mode and silenced debug CRT asserts and errors. It now adds its flags to the existing mode and sends CRT reports to stderr.
+
+- Free the main logger name in spdlog when Init fails ([185df74](https://github.com/DMsuDev/vigil/commit/185df74c7595b1647d95989a689577041090cb62))
+
+  If Init() failed after registering the main logger in spdlog, the name stayed taken and every later Init() failed. It is now dropped, but only when that Init() registered it. The docs also note that Shutdown() clears spdlog's whole registry.
+
+- Keep the main logger alive in ScopedLogger ([954da72](https://github.com/DMsuDev/vigil/commit/954da72ebcc1a950d8f1ad4bfb50a19669da7fc9))
+
+  ScopedLogger logged through the reference returned by Main(), which SetMain() or Shutdown() on another thread could destroy (ASan heap-use-after-free). Entry and exit lines now use detail::AcquireMain(), and the constructor still throws std::logic_error before Init().
+
+### 🚜 Refactor
+
+- Rename the config overload of Install to InstallWith ([56e0535](https://github.com/DMsuDev/vigil/commit/56e0535a8f2ec39c96fdba0b7f164400fa08a953))
+
+  The overload added for CrashHandlerConfig made Install({}), Install({nullptr}) and &CrashHandler::Install ambiguous, which broke code that compiles with 0.11.0. The overload is not part of any release yet, so no user code depends on its old name.
+
+### ⚡ Performance
+
+- Allocate thread alternate signal stacks on demand ([c1462c0](https://github.com/DMsuDev/vigil/commit/c1462c0b3e1dc45d025cc8f417a7edbc89eab187))
+
+  The alternate signal stack was a 64 KiB thread_local array, so every thread paid for it even if it never called InstallThreadAltStack(). It is now mapped on the first call and unmapped when the thread exits. Adds the thread_stack_overflow crash test.
+
+- Look up named loggers without a temporary string in C++20 ([51b5077](https://github.com/DMsuDev/vigil/commit/51b507797425e2533974cf694e3dc8c0c388b0eb))
+
+  With C++20 the registry uses a transparent hash, so Get(), Find(), Remove(), SetMain(), SetLevel() and Flush() no longer build a std::string from the name. C++17 keeps the previous lookup.
+
+### 🛠️ Build System
+
+- Exclude repository-only SVG assets from installed docs [skip ci] ([192f81c](https://github.com/DMsuDev/vigil/commit/192f81cba62b3469148b8f9baa54d9a923d6d073))
+
+  - Exclude vigil-icon and vigil-social-banner from install(DIRECTORY docs) in src/CMakeLists.txt
+  - Filter out excluded assets from file comparison tests in tests/cmake_import/CMakeLists.txt
+
+- Export an LCOV file from the llvm-cov target ([e04a93c](https://github.com/DMsuDev/vigil/commit/e04a93cfb74561ce441bb5299f763fde36f9a963))
+
+  Codecov cannot read the HTML report, so the Clang backend now writes coverage.info, the same file name the GCC backend uses.
+
+### 🔧 Maintenance
+
+- Reorganize hook configuration ([35a1ab2](https://github.com/DMsuDev/vigil/commit/35a1ab23ab5cb7a60b4d18582a8ba98b78f687bc))
+
+  Installs the commit-msg hook by default, extends the global excludes and makes yamlfmt write LF line endings.
+
+- Cover LogSystem calls from callback destructors ([945de81](https://github.com/DMsuDev/vigil/commit/945de81684d2a6e883b2695e1f61b85c48eba827))
+
+  Replacing or clearing hooks destroys user callbacks while the registry lock is held, so a destructor that calls LogSystem re-enters it on the same thread. The new test fails with a plain std::mutex, and comments and docs now give this as the reason the lock is recursive.
+
+- Allow any inline HTML in markdownlint ([542113f](https://github.com/DMsuDev/vigil/commit/542113f916e47a200e94352f56ccb156b57c8624))
+
+  The MD033 list of allowed elements is replaced by MD033: false, so badges, centered logos and <picture> blocks need no entry per tag.
+
+- Upload Windows coverage to Codecov ([efb9178](https://github.com/DMsuDev/vigil/commit/efb9178de26596ebc920c5a64e0853dac3bdf6db))
+
+  Linux coverage never compiles the Windows sources. A second job measures them and both uploads are flagged by platform.
+
+- Keep the failing operator new call in the bad_alloc triggers ([6bf91b9](https://github.com/DMsuDev/vigil/commit/6bf91b96f44720a76c9085ef9c28dbb16464f356))
+
+  GCC 13 at -O2 removed the ::operator new call whose result was unused, so bad_alloc_handler reached __builtin_unreachable and ran into std::terminate instead of the new handler. The triggers now store the result in a volatile global, and the fall-through calls std::abort instead of VIGIL_UNREACHABLE.
+
+- Accept SIGBUS for thread stack overflow on macOS ([433d67f](https://github.com/DMsuDev/vigil/commit/433d67fa6ceb927d5d34f3bcaf856eba22813ea8))
+
+  macOS raises SIGBUS, not SIGSEGV, when a secondary thread hits its stack guard page. The handler already reports it correctly; only the expected reason was too narrow.
+
+- Install LLVM 22 for the Windows coverage job ([c691a38](https://github.com/DMsuDev/vigil/commit/c691a38eefa55266ae96aaf3c0799b7903e0463d))
+
+  The MSVC STL on windows-latest rejects the preinstalled Clang 20 (STL1000 requires Clang 22 or newer). The job now upgrades LLVM to 22.1.8 and logs which clang++ it uses.
+
 ## [0.11.0] - 2026-12-09
 
 ### 🚀 Features
