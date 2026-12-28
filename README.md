@@ -1,5 +1,5 @@
 <div align="center">
-  <img width="360" src="docs/images/vigil-logo.svg" alt="Vigil logo">
+  <img width="740" src="docs/images/vigil-logo.svg" alt="Vigil, spelled by the lit windows of a building at night">
 
   <p><strong>Keep watch over your C++.</strong></p>
 
@@ -36,14 +36,18 @@
 
 ## Features
 
-<div align="center">
-<a href="docs/guide/crash-handling.md"><img width="400" src="docs/images/vigil-feature-crash.svg" alt="Crash handling: Catch fatal signals and unhandled exceptions, collect a stack trace and write a crash report to disk, with or without the logging system."></a>
-<a href="docs/guide/quickstart.md"><img width="400" src="docs/images/vigil-feature-logging.svg" alt="Structured logging: Named loggers, configurable levels, console and rotating file output, and asynchronous logging."></a>
-<a href="docs/guide/assertions.md"><img width="400" src="docs/images/vigil-feature-assertions.svg" alt="Assertions: Catch unexpected conditions early, with a failure message, source location and stack trace."></a>
-<a href="docs/guide/scoped-logging.md"><img width="400" src="docs/images/vigil-feature-scoped.svg" alt="Scoped instrumentation: See when a section of code begins and ends, and how long it takes."></a>
-<a href="docs/guide/hooks.md"><img width="400" src="docs/images/vigil-feature-hooks.svg" alt="Lifecycle hooks: Forward logging events to in-app consoles, monitoring tools or automated tests."></a>
-<a href="docs/guide/writing-messages.md#rate-limited-messages"><img width="400" src="docs/images/vigil-feature-rate-limiting.svg" alt="Rate limiting: Log a repeated message once, or at most once per time interval."></a>
-</div>
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><a href="docs/guide/crash-handling.md"><img src="docs/images/vigil-feature-crash.svg" width="250" alt=""><br><b>Crash handling</b></a><br><sub>Saves a crash report with a stack trace before the process dies.</sub><br><br></td>
+    <td align="center" valign="top" width="33%"><a href="docs/guide/quickstart.md"><img src="docs/images/vigil-feature-logging.svg" width="250" alt=""><br><b>Structured logging</b></a><br><sub>Each subsystem can have its own logger, level and file.</sub><br><br></td>
+    <td align="center" valign="top" width="33%"><a href="docs/guide/assertions.md"><img src="docs/images/vigil-feature-assertions.svg" width="250" alt=""><br><b>Assertions</b></a><br><sub>A failed check shows the expression, its location and the stack trace.</sub><br><br></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="33%"><a href="docs/guide/scoped-logging.md"><img src="docs/images/vigil-feature-scoped.svg" width="250" alt=""><br><b>Scoped instrumentation</b></a><br><sub>One macro logs how long a function or block takes.</sub><br><br></td>
+    <td align="center" valign="top" width="33%"><a href="docs/guide/hooks.md"><img src="docs/images/vigil-feature-hooks.svg" width="250" alt=""><br><b>Lifecycle hooks</b></a><br><sub>Run your own code on each message, level change, flush or shutdown.</sub><br><br></td>
+    <td align="center" valign="top" width="33%"><a href="docs/guide/writing-messages.md#rate-limited-messages"><img src="docs/images/vigil-feature-rate-limiting.svg" width="250" alt=""><br><b>Rate limiting</b></a><br><sub>Write a repeated message once, or at most once per interval.</sub><br><br></td>
+  </tr>
+</table>
 
 ## Quick start
 
